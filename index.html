@@ -1,0 +1,2916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ARSL Production Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script>
+        // Configuration - Set your SharePoint CSV URL here
+        const SHAREPOINT_CSV_URL = ''; // e.g., 'https://company.sharepoint.com/sites/production/production_data.csv'
+        const AUTO_REFRESH_INTERVAL = 5; // minutes
+        const USE_EMBEDDED_DATA_AS_FALLBACK = true;
+
+        let dashboardData = [];
+        let charts = {};
+        let filteredData = [];
+    </script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
+            min-height: 100vh;
+            color: #e2e8f0;
+        }
+        .header {
+            background: linear-gradient(90deg, rgba(15, 23, 42, 0.95) 0%, rgba(30, 41, 59, 0.95) 100%);
+            border-bottom: 2px solid #3b82f6;
+            padding: 2rem 2.5rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        .header h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .header p {
+            color: #94a3b8;
+            font-size: 0.95rem;
+            font-weight: 400;
+        }
+        .nav {
+            background: rgba(30, 41, 59, 0.95);
+            border-bottom: 1px solid #334155;
+            padding: 1rem 2.5rem;
+            display: flex;
+            gap: 0.75rem;
+            overflow-x: auto;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+        }
+        .nav button {
+            background: rgba(51, 65, 85, 0.5);
+            border: 1px solid #475569;
+            color: #cbd5e1;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            font-size: 0.875rem;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+            letter-spacing: 0.025em;
+        }
+        .nav button:hover {
+            background: rgba(59, 130, 246, 0.2);
+            border-color: #3b82f6;
+            color: #fff;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+        }
+        .nav button.active {
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            border-color: #3b82f6;
+            color: white;
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+        }
+        .main {
+            padding: 2rem 2.5rem;
+            max-width: 1600px;
+            margin: 0 auto;
+        }
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .kpi-card {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 1.75rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+        .kpi-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 100%);
+        }
+        .kpi-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 30px rgba(59, 130, 246, 0.2);
+            border-color: #3b82f6;
+        }
+        .kpi-card .label {
+            color: #94a3b8;
+            font-size: 0.85rem;
+            margin-bottom: 0.75rem;
+            font-weight: 500;
+            text-transform: uppercase;
+            letter-spacing: 0.075em;
+        }
+        .kpi-card .value {
+            font-size: 2.25rem;
+            font-weight: 700;
+            background: linear-gradient(90deg, #f8fafc 0%, #cbd5e1 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .kpi-card .unit {
+            font-size: 1rem;
+            color: #64748b;
+            margin-left: 0.5rem;
+            font-weight: 500;
+        }
+        .chart-container {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        .chart-container h3 {
+            font-size: 1.35rem;
+            margin-bottom: 1.5rem;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        .chart-header h3 {
+            margin-bottom: 0;
+        }
+        .chart-filter {
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+        }
+        .chart-filter input[type="date"] {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid #334155;
+            border-radius: 0.5rem;
+            padding: 0.375rem 0.75rem;
+            color: #f8fafc;
+            font-size: 0.8125rem;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+        .chart-filter input[type="date"]:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+        .chart-filter button {
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            padding: 0.375rem 0.75rem;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .chart-filter button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+        }
+        .report-controls {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        .report-controls h2 {
+            font-size: 1.75rem;
+            margin-bottom: 1.5rem;
+            color: #f8fafc;
+        }
+        .report-filter-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            align-items: center;
+        }
+        .report-filter-bar select {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid #334155;
+            border-radius: 0.5rem;
+            padding: 0.5rem 0.75rem;
+            color: #f8fafc;
+            font-size: 0.875rem;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+        .report-filter-bar select:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+        .report-output {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 2rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        .report-summary {
+            margin-bottom: 2rem;
+            padding: 1.5rem;
+            background: rgba(59, 130, 246, 0.1);
+            border: 1px solid #3b82f6;
+            border-radius: 0.75rem;
+        }
+        .report-summary h3 {
+            font-size: 1.25rem;
+            margin-bottom: 1rem;
+            color: #f8fafc;
+        }
+        .report-summary .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+        }
+        .report-summary .summary-item {
+            padding: 1rem;
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 0.5rem;
+        }
+        .report-summary .summary-item .label {
+            font-size: 0.875rem;
+            color: #94a3b8;
+            margin-bottom: 0.5rem;
+        }
+        .report-summary .summary-item .value {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+        .report-details {
+            padding: 1.5rem;
+            background: rgba(15, 23, 42, 0.5);
+            border: 1px solid #334155;
+            border-radius: 0.75rem;
+        }
+        .report-details h4 {
+            font-size: 1.125rem;
+            margin-bottom: 1rem;
+            color: #f8fafc;
+        }
+        .report-details .insight-item {
+            padding: 1rem;
+            margin-bottom: 1rem;
+            background: rgba(59, 130, 246, 0.1);
+            border-left: 4px solid #3b82f6;
+            border-radius: 0.5rem;
+        }
+        .report-details .insight-item.warning {
+            border-left-color: #f59e0b;
+            background: rgba(245, 158, 11, 0.1);
+        }
+        .report-details .insight-item.danger {
+            border-left-color: #ef4444;
+            background: rgba(239, 68, 68, 0.1);
+        }
+        .report-details .insight-item.success {
+            border-left-color: #10b981;
+            background: rgba(16, 185, 129, 0.1);
+        }
+        .report-details .insight-item .title {
+            font-weight: 600;
+            color: #f8fafc;
+            margin-bottom: 0.5rem;
+        }
+        .report-details .insight-item .description {
+            color: #cbd5e1;
+            font-size: 0.875rem;
+            line-height: 1.5;
+        }
+        .export-btn {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+            border: none;
+            border-radius: 0.5rem;
+            padding: 0.75rem 1.5rem;
+            font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .export-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
+        }
+
+        /* Mobile Responsiveness */
+        @media (max-width: 768px) {
+            .header {
+                padding: 1.5rem 1rem;
+            }
+            .header h1 {
+                font-size: 1.5rem;
+            }
+            .header p {
+                font-size: 0.85rem;
+            }
+            .nav {
+                padding: 0.75rem 1rem;
+                gap: 0.5rem;
+            }
+            .nav button {
+                padding: 0.5rem 1rem;
+                font-size: 0.75rem;
+            }
+            .main {
+                padding: 1rem;
+            }
+            .kpi-grid {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+            .chart-grid {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+            .chart-header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.5rem;
+            }
+            .chart-filter {
+                width: 100%;
+                flex-direction: column;
+                gap: 0.5rem;
+            }
+            .chart-filter input {
+                width: 100%;
+            }
+            .report-filter-bar {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.75rem;
+            }
+            .filter-group {
+                width: 100%;
+                flex-direction: column;
+                gap: 0.5rem;
+            }
+            .filter-group input,
+            .filter-group select,
+            .filter-group button {
+                width: 100%;
+            }
+            .executive-summary {
+                padding: 1rem;
+            }
+            .score-cards {
+                grid-template-columns: repeat(2, 1fr);
+                gap: 0.75rem;
+            }
+            .score-card {
+                padding: 0.75rem;
+            }
+            .score-card .rating {
+                font-size: 1.5rem;
+            }
+            .score-card .label {
+                font-size: 0.7rem;
+            }
+            .financial-impact,
+            .trend-analysis {
+                padding: 0.75rem;
+                font-size: 0.85rem;
+            }
+            .report-summary,
+            .report-details {
+                padding: 1rem;
+            }
+            .report-summary h3,
+            .report-details h3 {
+                font-size: 1.1rem;
+            }
+            .insight-item {
+                padding: 0.75rem;
+                margin-bottom: 0.75rem;
+            }
+            .insight-item .title {
+                font-size: 0.9rem;
+            }
+            .insight-item .description {
+                font-size: 0.8rem;
+            }
+            .action-item {
+                padding: 0.75rem;
+                margin-bottom: 0.75rem;
+            }
+            .action-item .priority {
+                font-size: 0.75rem;
+                padding: 0.25rem 0.5rem;
+            }
+            .action-item .title {
+                font-size: 0.9rem;
+            }
+            .action-item .impact {
+                font-size: 0.8rem;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .header h1 {
+                font-size: 1.25rem;
+            }
+            .score-cards {
+                grid-template-columns: 1fr;
+            }
+            .kpi-card {
+                padding: 1rem;
+            }
+            .kpi-card .value {
+                font-size: 1.75rem;
+            }
+            .kpi-card .label {
+                font-size: 0.8rem;
+            }
+        }
+        .export-btn {
+            background: #22c55e;
+            border: none;
+            border-radius: 0.5rem;
+            padding: 0.5rem 1rem;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+        .export-btn:hover {
+            background: #16a34a;
+            transform: translateY(-1px);
+        }
+        .executive-summary {
+            margin-bottom: 2rem;
+            padding: 1.5rem;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.2) 0%, rgba(16, 185, 129, 0.2) 100%);
+            border: 1px solid #3b82f6;
+            border-radius: 0.75rem;
+        }
+        .executive-summary h3 {
+            font-size: 1.25rem;
+            margin-bottom: 1rem;
+            color: #f8fafc;
+        }
+        .executive-summary .scorecard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        .executive-summary .score-card {
+            padding: 1.5rem;
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 0.5rem;
+            text-align: center;
+        }
+        .executive-summary .score-card .rating {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+        .executive-summary .score-card .rating.excellent { color: #10b981; }
+        .executive-summary .score-card .rating.good { color: #3b82f6; }
+        .executive-summary .score-card .rating.fair { color: #f59e0b; }
+        .executive-summary .score-card .rating.poor { color: #ef4444; }
+        .executive-summary .score-card .label {
+            font-size: 0.875rem;
+            color: #94a3b8;
+        }
+        .executive-summary .financial-impact {
+            padding: 1rem;
+            background: rgba(245, 158, 11, 0.1);
+            border-left: 4px solid #f59e0b;
+            border-radius: 0.5rem;
+            margin-top: 1rem;
+        }
+        .executive-summary .financial-impact .title {
+            font-weight: 600;
+            color: #f8fafc;
+            margin-bottom: 0.5rem;
+        }
+        .executive-summary .financial-impact .value {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #f59e0b;
+        }
+        .report-charts {
+            margin-bottom: 2rem;
+            padding: 1.5rem;
+            background: rgba(15, 23, 42, 0.5);
+            border: 1px solid #334155;
+            border-radius: 0.75rem;
+        }
+        .report-charts h4 {
+            font-size: 1.125rem;
+            margin-bottom: 1rem;
+            color: #f8fafc;
+        }
+        .report-charts .chart-container {
+            height: 300px;
+            margin-bottom: 1.5rem;
+        }
+        .report-charts .chart-container:last-child {
+            margin-bottom: 0;
+        }
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(550px, 1fr));
+            gap: 2rem;
+        }
+        .performance-summary {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        .performance-summary h3 {
+            font-size: 1.35rem;
+            margin-bottom: 1.5rem;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+        .performance-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+        }
+        .performance-card {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid #334155;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            transition: all 0.3s ease;
+        }
+        .performance-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+        .performance-card .metric {
+            font-size: 0.875rem;
+            color: #94a3b8;
+            margin-bottom: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .performance-card .value {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: #f8fafc;
+            margin-bottom: 0.5rem;
+        }
+        .performance-card .trend {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+        }
+        .performance-card .trend.improvement {
+            color: #22c55e;
+        }
+        .performance-card .trend.decline {
+            color: #ef4444;
+        }
+        .performance-card .trend.neutral {
+            color: #64748b;
+        }
+        .performance-card .trend .arrow {
+            font-size: 1.25rem;
+        }
+        .performance-card .comparison {
+            font-size: 0.875rem;
+            color: #64748b;
+            margin-top: 0.5rem;
+        }
+        .table-container {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.9) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 2rem;
+            overflow-x: auto;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 1rem 1.25rem;
+            text-align: left;
+            border-bottom: 1px solid #334155;
+        }
+        th {
+            color: #94a3b8;
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.075em;
+            background: rgba(15, 23, 42, 0.5);
+        }
+        td {
+            color: #e2e8f0;
+            font-size: 0.9rem;
+        }
+        tr:hover {
+            background: rgba(59, 130, 246, 0.1);
+        }
+        .view {
+            display: none;
+        }
+        .view.active {
+            display: block;
+        }
+        .loading {
+            text-align: center;
+            padding: 4rem;
+            font-size: 1.25rem;
+            color: #94a3b8;
+        }
+        .filter-bar {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%);
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 1.25rem 2rem;
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(20px);
+        }
+        .filter-group {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        .filter-group label {
+            font-weight: 600;
+            color: #94a3b8;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.075em;
+        }
+        .filter-group select,
+        .filter-group input {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid #475569;
+            color: #e2e8f0;
+            padding: 0.6rem 1rem;
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            outline: none;
+        }
+        .filter-group select:hover,
+        .filter-group input:hover {
+            border-color: #3b82f6;
+        }
+        .filter-group select:focus,
+        .filter-group input:focus {
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+        }
+        .filter-group button {
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            border: none;
+            color: white;
+            padding: 0.6rem 1.5rem;
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3);
+        }
+        .filter-group button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+        }
+        .filter-group button:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>ARSL Production Dashboard</h1>
+        <p>Induction Furnace Analytics</p>
+    </div>
+
+    <div class="filter-bar">
+        <div class="filter-group">
+            <label>Time Period:</label>
+            <select id="time-period-filter" onchange="applyFilters()">
+                <option value="all">All Time</option>
+                <option value="weekly">Last 7 Days</option>
+                <option value="monthly">Last 30 Days</option>
+                <option value="quarterly">Last 90 Days</option>
+                <option value="yearly">Last 365 Days</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>From:</label>
+            <input type="date" id="date-from" onchange="applyFilters()">
+        </div>
+        <div class="filter-group">
+            <label>To:</label>
+            <input type="date" id="date-to" onchange="applyFilters()">
+        </div>
+        <div class="filter-group">
+            <button onclick="resetFilters()">Reset</button>
+        </div>
+    </div>
+
+    <nav class="nav">
+        <button class="active" onclick="showView('overview')">Overview</button>
+        <button onclick="showView('production')">Production Trends</button>
+        <button onclick="showView('scrap')">Scrap Analysis</button>
+        <button onclick="showView('yield')">Yield Analysis</button>
+        <button onclick="showView('material')">Material Usage</button>
+        <button onclick="showView('heats')">Heats Analysis</button>
+        <button onclick="showView('reports')">Reports</button>
+    </nav>
+    
+    <main class="main">
+        <div id="loading" class="loading">Loading Dashboard...</div>
+        
+        <!-- Overview View -->
+        <div id="overview" class="view">
+            <div class="kpi-grid" id="overview-kpi"></div>
+            <div class="performance-summary" id="performance-summary">
+                <h3>Performance Evaluation</h3>
+                <div class="performance-grid" id="performance-grid"></div>
+            </div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <h3>Production Trend (Last 30 Days)</h3>
+                    <canvas id="production-chart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <h3>Heats & Yield (Last 30 Days)</h3>
+                    <canvas id="heats-yield-chart"></canvas>
+                </div>
+            </div>
+            <div class="table-container">
+                <h3>Recent Production Data</h3>
+                <table id="overview-table"></table>
+            </div>
+        </div>
+        
+        <!-- Production Trends View -->
+        <div id="production" class="view">
+            <div class="chart-container">
+                <div class="chart-header">
+                    <h3>Total Production (Tons)</h3>
+                    <div class="chart-filter">
+                        <input type="date" id="production-trend-date-from" onchange="applyChartFilter('production-trend')">
+                        <input type="date" id="production-trend-date-to" onchange="applyChartFilter('production-trend')">
+                        <button onclick="resetChartFilter('production-trend')">Reset</button>
+                    </div>
+                </div>
+                <canvas id="production-trend-chart"></canvas>
+            </div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Monthly Production</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="monthly-production-date-from" onchange="applyChartFilter('monthly-production')">
+                            <input type="date" id="monthly-production-date-to" onchange="applyChartFilter('monthly-production')">
+                            <button onclick="resetChartFilter('monthly-production')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="monthly-production-chart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Billets & Heats Trend</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="billets-heats-date-from" onchange="applyChartFilter('billets-heats')">
+                            <input type="date" id="billets-heats-date-to" onchange="applyChartFilter('billets-heats')">
+                            <button onclick="resetChartFilter('billets-heats')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="billets-heats-chart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Scrap Analysis View -->
+        <div id="scrap" class="view">
+            <div class="kpi-grid" id="scrap-kpi"></div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Scrap Used (Kg)</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="scrap-date-from" onchange="applyChartFilter('scrap')">
+                            <input type="date" id="scrap-date-to" onchange="applyChartFilter('scrap')">
+                            <button onclick="resetChartFilter('scrap')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="scrap-chart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Scrap per Ton Trend</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="scrap-per-ton-date-from" onchange="applyChartFilter('scrap-per-ton')">
+                            <input type="date" id="scrap-per-ton-date-to" onchange="applyChartFilter('scrap-per-ton')">
+                            <button onclick="resetChartFilter('scrap-per-ton')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="scrap-per-ton-chart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Yield Analysis View -->
+        <div id="yield" class="view">
+            <div class="kpi-grid" id="yield-kpi"></div>
+            <div class="chart-container">
+                <div class="chart-header">
+                    <h3>Total Yield Trend (%)</h3>
+                    <div class="chart-filter">
+                        <input type="date" id="yield-trend-date-from" onchange="applyChartFilter('yield-trend')">
+                        <input type="date" id="yield-trend-date-to" onchange="applyChartFilter('yield-trend')">
+                        <button onclick="resetChartFilter('yield-trend')">Reset</button>
+                    </div>
+                </div>
+                <canvas id="yield-trend-chart"></canvas>
+            </div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Billet Yield Comparison</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="billet-yield-date-from" onchange="applyChartFilter('billet-yield')">
+                            <input type="date" id="billet-yield-date-to" onchange="applyChartFilter('billet-yield')">
+                            <button onclick="resetChartFilter('billet-yield')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="billet-yield-chart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Slag % vs Yield Loss</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="slag-yield-date-from" onchange="applyChartFilter('slag-yield')">
+                            <input type="date" id="slag-yield-date-to" onchange="applyChartFilter('slag-yield')">
+                            <button onclick="resetChartFilter('slag-yield')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="slag-yield-chart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Material Usage View -->
+        <div id="material" class="view">
+            <div class="kpi-grid" id="material-kpi"></div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Material Distribution</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="material-pie-date-from" onchange="applyChartFilter('material-pie')">
+                            <input type="date" id="material-pie-date-to" onchange="applyChartFilter('material-pie')">
+                            <button onclick="resetChartFilter('material-pie')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="material-pie-chart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Additives Usage Trend</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="additives-date-from" onchange="applyChartFilter('additives')">
+                            <input type="date" id="additives-date-to" onchange="applyChartFilter('additives')">
+                            <button onclick="resetChartFilter('additives')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="additives-chart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Heats Analysis View -->
+        <div id="heats" class="view">
+            <div class="kpi-grid" id="heats-kpi"></div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Number of Heats</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="heats-date-from" onchange="applyChartFilter('heats')">
+                            <input type="date" id="heats-date-to" onchange="applyChartFilter('heats')">
+                            <button onclick="resetChartFilter('heats')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="heats-chart"></canvas>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Average Kg per Heat</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="kg-per-heat-date-from" onchange="applyChartFilter('kg-per-heat')">
+                            <input type="date" id="kg-per-heat-date-to" onchange="applyChartFilter('kg-per-heat')">
+                            <button onclick="resetChartFilter('kg-per-heat')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="kg-per-heat-chart"></canvas>
+                </div>
+            </div>
+            <div class="chart-container">
+                <div class="chart-header">
+                    <h3>Number of Heats and Average Kg per Heat (Combined)</h3>
+                    <div class="chart-filter">
+                        <input type="date" id="heats-kg-date-from" onchange="applyChartFilter('heats-kg')">
+                        <input type="date" id="heats-kg-date-to" onchange="applyChartFilter('heats-kg')">
+                        <button onclick="resetChartFilter('heats-kg')">Reset</button>
+                    </div>
+                </div>
+                <canvas id="heats-kg-chart"></canvas>
+            </div>
+            <div class="chart-grid">
+                <div class="chart-container">
+                    <div class="chart-header">
+                        <h3>Production vs Heats (Last 30 Days)</h3>
+                        <div class="chart-filter">
+                            <input type="date" id="production-heats-date-from" onchange="applyChartFilter('production-heats')">
+                            <input type="date" id="production-heats-date-to" onchange="applyChartFilter('production-heats')">
+                            <button onclick="resetChartFilter('production-heats')">Reset</button>
+                        </div>
+                    </div>
+                    <canvas id="production-heats-chart"></canvas>
+                </div>
+            </div>
+            <div class="table-container">
+                <h3>Recent Heat Data</h3>
+                <table id="heats-table"></table>
+            </div>
+        </div>
+
+        <!-- Reports View -->
+        <div id="reports" class="view">
+            <div class="report-controls">
+                <h2>Production Performance Reports</h2>
+                <div class="report-filter-bar">
+                    <div class="filter-group">
+                        <label>Report Period:</label>
+                        <select id="report-period" onchange="generateAnalyticalReport()">
+                            <option value="daily">Daily Report</option>
+                            <option value="weekly">Weekly Report</option>
+                            <option value="monthly">Monthly Report</option>
+                            <option value="quarterly">Quarterly Report</option>
+                            <option value="yearly">Yearly Report</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>Reference Date:</label>
+                        <input type="date" id="report-reference-date" onchange="generateAnalyticalReport()">
+                    </div>
+                    <div class="filter-group">
+                        <label>Compare With:</label>
+                        <select id="compare-period" onchange="generateAnalyticalReport()">
+                            <option value="none">No Comparison</option>
+                            <option value="previous">Previous Period</option>
+                            <option value="same-last-year">Same Period Last Year</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <button onclick="generateAnalyticalReport()">Generate Report</button>
+                    </div>
+                    <div class="filter-group">
+                        <button onclick="exportReportAsPDF()" class="export-btn">Export PDF</button>
+                    </div>
+                    <div class="filter-group">
+                        <button onclick="exportReportAsExcel()" class="export-btn">Export Excel</button>
+                    </div>
+                </div>
+                <div class="report-filter-bar" style="margin-top: 1rem;">
+                    <div class="filter-group">
+                        <label>Alert Thresholds:</label>
+                        <input type="number" id="yield-threshold" placeholder="Yield %" value="90" style="width: 80px; padding: 0.5rem;">
+                        <input type="number" id="scrap-threshold" placeholder="Scrap kg/ton" value="1100" style="width: 100px; padding: 0.5rem;">
+                        <input type="number" id="kg-heat-threshold" placeholder="Kg/Heat" value="9000" style="width: 90px; padding: 0.5rem;">
+                    </div>
+                </div>
+                <div style="margin-top: 0.5rem; font-size: 0.75rem; color: #94a3b8; max-width: 600px;">
+                    <strong>Thresholds:</strong> Yield % below target triggers low yield alert | Scrap kg/ton above target triggers high scrap alert | Kg/Heat below target triggers furnace efficiency alert
+                </div>
+                <div class="report-filter-bar" style="margin-top: 1rem;">
+                    <div class="filter-group">
+                        <label>Cost Parameters (KES):</label>
+                        <input type="number" id="scrap-cost" placeholder="Scrap Cost (KES/kg)" value="50" step="1" style="width: 140px; padding: 0.5rem;">
+                        <input type="number" id="production-revenue" placeholder="Selling Price (KES/ton)" value="50000" style="width: 150px; padding: 0.5rem;">
+                        <button onclick="generateAnalyticalReport()" style="background: #f59e0b; border: none; border-radius: 0.5rem; padding: 0.5rem 1rem; color: white; font-weight: 600; cursor: pointer;">Recalculate Financial Impact</button>
+                    </div>
+                </div>
+                <div style="margin-top: 0.5rem; font-size: 0.75rem; color: #94a3b8; max-width: 600px;">
+                    <strong>How it works:</strong> Enter current scrap material cost per kg and selling price per ton. The system calculates total scrap cost, potential savings from reducing scrap, and revenue lost from yield below target.
+                </div>
+            </div>
+
+            <div class="report-output" id="report-output">
+                <div class="executive-summary" id="executive-summary"></div>
+                <div class="report-summary" id="analytical-report-summary"></div>
+                <div class="report-charts" id="report-charts"></div>
+                <div class="report-details" id="analytical-report-details"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Embedded data (fallback if SharePoint URL is not configured)
+        const embeddedData = [
+            {Date:"2-Sep-25","No. Heats":3,"No. Billets":120,"Cutting Length (m)":2.962,"Off Cuts (m)":0,"Total Production (KG)":27369,"Slug Wt (Kg)":2240,"Scrap Used (Kg)":29905.09,"SiMn Used (Kg)":590,"FeSi Used (Kg)":20,"Al Used (Kg)":0,"% Total Yeild on Input":89.7,"Kg per Heat":9123,"Total Production in Ton":27.4,"Slag %":7.5,"Yield Loss %":10.3,"Scrap (kg) per Ton":1092.66},
+            {Date:"3-Sep-25","No. Heats":3,"No. Billets":124,"Cutting Length (m)":2.962,"Off Cuts (m)":1.5,"Total Production (KG)":28281,"Slug Wt (Kg)":2200,"Scrap Used (Kg)":30785.81,"SiMn Used (Kg)":480,"FeSi Used (Kg)":15,"Al Used (Kg)":0,"% Total Yeild on Input":90.4,"Kg per Heat":9427,"Total Production in Ton":28.4,"Slag %":7.1,"Yield Loss %":9.2,"Scrap (kg) per Ton":1084.06},
+            {Date:"4-Sep-25","No. Heats":5,"No. Billets":216,"Cutting Length (m)":2.962,"Off Cuts (m)":0,"Total Production (KG)":49264,"Slug Wt (Kg)":2060,"Scrap Used (Kg)":51837.24,"SiMn Used (Kg)":925,"FeSi Used (Kg)":31,"Al Used (Kg)":0,"% Total Yeild on Input":93.3,"Kg per Heat":9853,"Total Production in Ton":49.3,"Slag %":4.0,"Yield Loss %":6.7,"Scrap (kg) per Ton":1052.23},
+            {Date:"5-Sep-25","No. Heats":6,"No. Billets":221,"Cutting Length (m)":2.962,"Off Cuts (m)":0,"Total Production (KG)":50404,"Slug Wt (Kg)":2300,"Scrap Used (Kg)":53231.04,"SiMn Used (Kg)":980,"FeSi Used (Kg)":32,"Al Used (Kg)":0,"% Total Yeild on Input":92.9,"Kg per Heat":8401,"Total Production in Ton":50.4,"Slag %":4.3,"Yield Loss %":7.1,"Scrap (kg) per Ton":1056.09},
+            {Date:"6-Sep-25","No. Heats":6,"No. Billets":238,"Cutting Length (m)":2.962,"Off Cuts (m)":0,"Total Production (KG)":54282,"Slug Wt (Kg)":2500,"Scrap Used (Kg)":57349.82,"SiMn Used (Kg)":860,"FeSi Used (Kg)":30,"Al Used (Kg)":0,"% Total Yeild on Input":93.2,"Kg per Heat":9047,"Total Production in Ton":54.3,"Slag %":4.4,"Yield Loss %":6.8,"Scrap (kg) per Ton":1056.52},
+            {Date:"8-Sep-25","No. Heats":5,"No. Billets":211,"Cutting Length (m)":2.962,"Off Cuts (m)":0,"Total Production (KG)":48124,"Slug Wt (Kg)":2160,"Scrap Used (Kg)":50786.84,"SiMn Used (Kg)":655,"FeSi Used (Kg)":24,"Al Used (Kg)":0,"% Total Yeild on Input":93.5,"Kg per Heat":9625,"Total Production in Ton":48.1,"Slag %":4.3,"Yield Loss %":6.5,"Scrap (kg) per Ton":1055.33},
+            {Date:"10-Sep-25","No. Heats":13,"No. Billets":568,"Cutting Length (m)":2.962,"Off Cuts (m)":0,"Total Production (KG)":129546,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":135750.06,"SiMn Used (Kg)":960,"FeSi Used (Kg)":40,"Al Used (Kg)":0,"% Total Yeild on Input":94.7,"Kg per Heat":9965,"Total Production in Ton":129.5,"Slag %":3.6,"Yield Loss %":5.3,"Scrap (kg) per Ton":1047.89},
+            {Date:"11-Sep-25","No. Heats":10,"No. Billets":408,"Cutting Length (m)":2.962,"Off Cuts (m)":5,"Total Production (KG)":93439,"Slug Wt (Kg)":4200,"Scrap Used (Kg)":98615.39,"SiMn Used (Kg)":1230,"FeSi Used (Kg)":45,"Al Used (Kg)":0,"% Total Yeild on Input":93.5,"Kg per Heat":9344,"Total Production in Ton":93.8,"Slag %":4.3,"Yield Loss %":6.1,"Scrap (kg) per Ton":1050.98},
+            {Date:"12-Sep-25","No. Heats":11,"No. Billets":441,"Cutting Length (m)":2.962,"Off Cuts (m)":3,"Total Production (KG)":100812,"Slug Wt (Kg)":4260,"Scrap Used (Kg)":106122.72,"SiMn Used (Kg)":1286,"FeSi Used (Kg)":42,"Al Used (Kg)":0,"% Total Yeild on Input":93.8,"Kg per Heat":9165,"Total Production in Ton":101,"Slag %":4.0,"Yield Loss %":6.0,"Scrap (kg) per Ton":1050.23},
+            {Date:"13-Sep-25","No. Heats":11,"No. Billets":424,"Cutting Length (m)":2.962,"Off Cuts (m)":5,"Total Production (KG)":97088,"Slug Wt (Kg)":4060,"Scrap Used (Kg)":102159.48,"SiMn Used (Kg)":1315,"FeSi Used (Kg)":57,"Al Used (Kg)":0,"% Total Yeild on Input":93.8,"Kg per Heat":8826,"Total Production in Ton":97.5,"Slag %":4.0,"Yield Loss %":5.8,"Scrap (kg) per Ton":1048},
+            {Date:"15-Sep-25","No. Heats":9,"No. Billets":359,"Cutting Length (m)":2.962,"Off Cuts (m)":8,"Total Production (KG)":82295,"Slug Wt (Kg)":4480,"Scrap Used (Kg)":87642.75,"SiMn Used (Kg)":1255,"FeSi Used (Kg)":34,"Al Used (Kg)":0,"% Total Yeild on Input":92.5,"Kg per Heat":9144,"Total Production in Ton":82.9,"Slag %":5.1,"Yield Loss %":6.8,"Scrap (kg) per Ton":1056.92},
+            {Date:"16-Sep-25","No. Heats":10,"No. Billets":380,"Cutting Length (m)":2.962,"Off Cuts (m)":3,"Total Production (KG)":86899,"Slug Wt (Kg)":4460,"Scrap Used (Kg)":92272.59,"SiMn Used (Kg)":1190,"FeSi Used (Kg)":34,"Al Used (Kg)":0,"% Total Yeild on Input":92.9,"Kg per Heat":8690,"Total Production in Ton":87.1,"Slag %":4.8,"Yield Loss %":6.8,"Scrap (kg) per Ton":1058.97},
+            {Date:"17-Sep-25","No. Heats":8,"No. Billets":348,"Cutting Length (m)":2.962,"Off Cuts (m)":2.5,"Total Production (KG)":79562,"Slug Wt (Kg)":3800,"Scrap Used (Kg)":84195.62,"SiMn Used (Kg)":1055,"FeSi Used (Kg)":28,"Al Used (Kg)":0,"% Total Yeild on Input":93.3,"Kg per Heat":9945,"Total Production in Ton":79.8,"Slag %":4.5,"Yield Loss %":6.5,"Scrap (kg) per Ton":1055.64},
+            {Date:"18-Sep-25","No. Heats":9,"No. Billets":408,"Cutting Length (m)":2.81,"Off Cuts (m)":12,"Total Production (KG)":89788,"Slug Wt (Kg)":3680,"Scrap Used (Kg)":94402.68,"SiMn Used (Kg)":1090,"FeSi Used (Kg)":30,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":9976,"Total Production in Ton":90.7,"Slag %":3.9,"Yield Loss %":5,"Scrap (kg) per Ton":1040.48},
+            {Date:"19-Sep-25","No. Heats":9,"No. Billets":346,"Cutting Length (m)":2.95,"Off Cuts (m)":5,"Total Production (KG)":77233,"Slug Wt (Kg)":3960,"Scrap Used (Kg)":82004.93,"SiMn Used (Kg)":1130,"FeSi Used (Kg)":38,"Al Used (Kg)":0,"% Total Yeild on Input":92.9,"Kg per Heat":8581,"Total Production in Ton":77.6,"Slag %":4.8,"Yield Loss %":6.7,"Scrap (kg) per Ton":1056.42},
+            {Date:"20-Sep-25","No. Heats":9,"No. Billets":372,"Cutting Length (m)":2.95,"Off Cuts (m)":4,"Total Production (KG)":84808,"Slug Wt (Kg)":4820,"Scrap Used (Kg)":90524.28,"SiMn Used (Kg)":1060,"FeSi Used (Kg)":48,"Al Used (Kg)":0,"% Total Yeild on Input":92.6,"Kg per Heat":9423,"Total Production in Ton":85.1,"Slag %":5.3,"Yield Loss %":7.1,"Scrap (kg) per Ton":1063.47},
+            {Date:"22-Sep-25","No. Heats":10,"No. Billets":400,"Cutting Length (m)":2.95,"Off Cuts (m)":5.5,"Total Production (KG)":91284,"Slug Wt (Kg)":4680,"Scrap Used (Kg)":96923.64,"SiMn Used (Kg)":1140,"FeSi Used (Kg)":54,"Al Used (Kg)":0,"% Total Yeild on Input":93,"Kg per Heat":9128,"Total Production in Ton":91.7,"Slag %":4.8,"Yield Loss %":6.5,"Scrap (kg) per Ton":1056.78},
+            {Date:"23-Sep-25","No. Heats":10,"No. Billets":420,"Cutting Length (m)":2.95,"Off Cuts (m)":6.5,"Total Production (KG)":94853,"Slug Wt (Kg)":4280,"Scrap Used (Kg)":100124.33,"SiMn Used (Kg)":1160,"FeSi Used (Kg)":55,"Al Used (Kg)":0,"% Total Yeild on Input":93.6,"Kg per Heat":9485,"Total Production in Ton":95.4,"Slag %":4.3,"Yield Loss %":5.9,"Scrap (kg) per Ton":1049.93},
+            {Date:"24-Sep-25","No. Heats":11,"No. Billets":456,"Cutting Length (m)":2.795,"Off Cuts (m)":6,"Total Production (KG)":98600,"Slug Wt (Kg)":5240,"Scrap Used (Kg)":104878.4,"SiMn Used (Kg)":1310,"FeSi Used (Kg)":55,"Al Used (Kg)":0,"% Total Yeild on Input":92.8,"Kg per Heat":8964,"Total Production in Ton":99.1,"Slag %":5,"Yield Loss %":6.8,"Scrap (kg) per Ton":1058.62},
+            {Date:"25-Sep-25","No. Heats":13,"No. Billets":557,"Cutting Length (m)":2.945,"Off Cuts (m)":10.5,"Total Production (KG)":127136,"Slug Wt (Kg)":5280,"Scrap Used (Kg)":133740.16,"SiMn Used (Kg)":1560,"FeSi Used (Kg)":65,"Al Used (Kg)":0,"% Total Yeild on Input":93.9,"Kg per Heat":9780,"Total Production in Ton":128,"Slag %":3.9,"Yield Loss %":5.5,"Scrap (kg) per Ton":1045.17},
+            {Date:"26-Sep-25","No. Heats":8,"No. Billets":307,"Cutting Length (m)":2.945,"Off Cuts (m)":10.5,"Total Production (KG)":70436,"Slug Wt (Kg)":3500,"Scrap Used (Kg)":74675.36,"SiMn Used (Kg)":1200,"FeSi Used (Kg)":45,"Al Used (Kg)":0,"% Total Yeild on Input":92.8,"Kg per Heat":8805,"Total Production in Ton":71.3,"Slag %":4.7,"Yield Loss %":6.1,"Scrap (kg) per Ton":1047.92},
+            {Date:"27-Sep-25","No. Heats":11,"No. Billets":498,"Cutting Length (m)":2.98,"Off Cuts (m)":14.5,"Total Production (KG)":115388,"Slug Wt (Kg)":5660,"Scrap Used (Kg)":122258.48,"SiMn Used (Kg)":1310,"FeSi Used (Kg)":46,"Al Used (Kg)":0,"% Total Yeild on Input":93.3,"Kg per Heat":10490,"Total Production in Ton":116.5,"Slag %":4.6,"Yield Loss %":5.7,"Scrap (kg) per Ton":1049.19},
+            {Date:"29-Sep-25","No. Heats":9,"No. Billets":401,"Cutting Length (m)":2.98,"Off Cuts (m)":5.5,"Total Production (KG)":92437,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":98269.97,"SiMn Used (Kg)":1400,"FeSi Used (Kg)":55,"Al Used (Kg)":0,"% Total Yeild on Input":92.7,"Kg per Heat":10271,"Total Production in Ton":92.9,"Slag %":4.9,"Yield Loss %":6.9,"Scrap (kg) per Ton":1058.16},
+            {Date:"30-Sep-25","No. Heats":10,"No. Billets":46,"Cutting Length (m)":2.945,"Off Cuts (m)":7.5,"Total Production (KG)":97293,"Slug Wt (Kg)":5720,"Scrap Used (Kg)":104043.13,"SiMn Used (Kg)":1210,"FeSi Used (Kg)":51,"Al Used (Kg)":0,"% Total Yeild on Input":92.4,"Kg per Heat":9729,"Total Production in Ton":97.9,"Slag %":5.5,"Yield Loss %":7,"Scrap (kg) per Ton":1062.95},
+            {Date:"1-Oct-25","No. Heats":11,"No. Billets":494,"Cutting Length (m)":2.945,"Off Cuts (m)":8,"Total Production (KG)":112638,"Slug Wt (Kg)":5960,"Scrap Used (Kg)":119783.98,"SiMn Used (Kg)":1320,"FeSi Used (Kg)":55,"Al Used (Kg)":42,"% Total Yeild on Input":92.9,"Kg per Heat":10240,"Total Production in Ton":113.3,"Slag %":5,"Yield Loss %":6.5,"Scrap (kg) per Ton":1057.55},
+            {Date:"2-Oct-25","No. Heats":9,"No. Billets":399,"Cutting Length (m)":2.945,"Off Cuts (m)":7,"Total Production (KG)":91018,"Slug Wt (Kg)":5820,"Scrap Used (Kg)":97806.38,"SiMn Used (Kg)":1130,"FeSi Used (Kg)":50,"Al Used (Kg)":26,"% Total Yeild on Input":91.9,"Kg per Heat":10113,"Total Production in Ton":91.6,"Slag %":6,"Yield Loss %":7.5,"Scrap (kg) per Ton":1068.13},
+            {Date:"3-Oct-25","No. Heats":9,"No. Billets":405,"Cutting Length (m)":2.945,"Off Cuts (m)":11,"Total Production (KG)":92701,"Slug Wt (Kg)":5720,"Scrap Used (Kg)":99405.21,"SiMn Used (Kg)":1290,"FeSi Used (Kg)":49,"Al Used (Kg)":30,"% Total Yeild on Input":92,"Kg per Heat":10300,"Total Production in Ton":93.6,"Slag %":5.8,"Yield Loss %":7.2,"Scrap (kg) per Ton":1062.42},
+            {Date:"4-Oct-25","No. Heats":8,"No. Billets":384,"Cutting Length (m)":2.945,"Off Cuts (m)":0,"Total Production (KG)":87091,"Slug Wt (Kg)":4800,"Scrap Used (Kg)":92809.91,"SiMn Used (Kg)":1130,"FeSi Used (Kg)":39,"Al Used (Kg)":28,"% Total Yeild on Input":92.6,"Kg per Heat":10886,"Total Production in Ton":87.1,"Slag %":5.2,"Yield Loss %":7.4,"Scrap (kg) per Ton":1065.67},
+            {Date:"6-Oct-25","No. Heats":9,"No. Billets":391,"Cutting Length (m)":2.945,"Off Cuts (m)":11.5,"Total Production (KG)":89564,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":95368.24,"SiMn Used (Kg)":1172,"FeSi Used (Kg)":33,"Al Used (Kg)":30,"% Total Yeild on Input":92.7,"Kg per Heat":9952,"Total Production in Ton":90.5,"Slag %":5.1,"Yield Loss %":6.4,"Scrap (kg) per Ton":1054.18},
+            {Date:"7-Oct-25","No. Heats":9,"No. Billets":419,"Cutting Length (m)":2.945,"Off Cuts (m)":9,"Total Production (KG)":95722,"Slug Wt (Kg)":4920,"Scrap Used (Kg)":101648.42,"SiMn Used (Kg)":1280,"FeSi Used (Kg)":36,"Al Used (Kg)":30,"% Total Yeild on Input":92.9,"Kg per Heat":10636,"Total Production in Ton":96.4,"Slag %":4.8,"Yield Loss %":6.4,"Scrap (kg) per Ton":1054.13},
+            {Date:"8-Oct-25","No. Heats":10,"No. Billets":425,"Cutting Length (m)":2.98,"Off Cuts (m)":7,"Total Production (KG)":97618,"Slug Wt (Kg)":5260,"Scrap Used (Kg)":103906.78,"SiMn Used (Kg)":1315,"FeSi Used (Kg)":43,"Al Used (Kg)":38,"% Total Yeild on Input":92.7,"Kg per Heat":9762,"Total Production in Ton":98.2,"Slag %":5.1,"Yield Loss %":6.8,"Scrap (kg) per Ton":1058.46},
+            {Date:"9-Oct-25","No. Heats":9,"No. Billets":391,"Cutting Length (m)":2.98,"Off Cuts (m)":6,"Total Production (KG)":90181,"Slug Wt (Kg)":4740,"Scrap Used (Kg)":95870.21,"SiMn Used (Kg)":1185,"FeSi Used (Kg)":39,"Al Used (Kg)":30,"% Total Yeild on Input":92.9,"Kg per Heat":10020,"Total Production in Ton":90.7,"Slag %":4.9,"Yield Loss %":6.7,"Scrap (kg) per Ton":1057.56},
+            {Date:"11-Oct-25","No. Heats":11,"No. Billets":491,"Cutting Length (m)":2.98,"Off Cuts (m)":11,"Total Production (KG)":113512,"Slug Wt (Kg)":5480,"Scrap Used (Kg)":120181.92,"SiMn Used (Kg)":1361,"FeSi Used (Kg)":43,"Al Used (Kg)":32,"% Total Yeild on Input":93.3,"Kg per Heat":10319,"Total Production in Ton":114.4,"Slag %":4.6,"Yield Loss %":6,"Scrap (kg) per Ton":1050.77},
+            {Date:"13-Oct-25","No. Heats":8,"No. Billets":361,"Cutting Length (m)":2.98,"Off Cuts (m)":4.5,"Total Production (KG)":80507,"Slug Wt (Kg)":5800,"Scrap Used (Kg)":87170.07,"SiMn Used (Kg)":1190,"FeSi Used (Kg)":42,"Al Used (Kg)":28,"% Total Yeild on Input":91,"Kg per Heat":10063,"Total Production in Ton":80.9,"Slag %":6.7,"Yield Loss %":8.6,"Scrap (kg) per Ton":1078.03},
+            {Date:"14-Oct-25","No. Heats":7,"No. Billets":342,"Cutting Length (m)":2.8,"Off Cuts (m)":3,"Total Production (KG)":73966,"Slug Wt (Kg)":5700,"Scrap Used (Kg)":80462.66,"SiMn Used (Kg)":1040,"FeSi Used (Kg)":37,"Al Used (Kg)":20,"% Total Yeild on Input":90.7,"Kg per Heat":10567,"Total Production in Ton":74.2,"Slag %":7.1,"Yield Loss %":9,"Scrap (kg) per Ton":1084.38},
+            {Date:"15-Oct-25","No. Heats":7,"No. Billets":341,"Cutting Length (m)":2.73,"Off Cuts (m)":8.5,"Total Production (KG)":72336,"Slug Wt (Kg)":4200,"Scrap Used (Kg)":77301.36,"SiMn Used (Kg)":920,"FeSi Used (Kg)":27,"Al Used (Kg)":20,"% Total Yeild on Input":92.4,"Kg per Heat":10334,"Total Production in Ton":73,"Slag %":5.4,"Yield Loss %":6.7,"Scrap (kg) per Ton":1058.88},
+            {Date:"16-Oct-25","No. Heats":7,"No. Billets":301,"Cutting Length (m)":2.86,"Off Cuts (m)":10.5,"Total Production (KG)":67095,"Slug Wt (Kg)":3860,"Scrap Used (Kg)":71664.55,"SiMn Used (Kg)":920,"FeSi Used (Kg)":32,"Al Used (Kg)":20,"% Total Yeild on Input":92.4,"Kg per Heat":9585,"Total Production in Ton":67.9,"Slag %":5.4,"Yield Loss %":6.5,"Scrap (kg) per Ton":1055.14},
+            {Date:"18-Oct-25","No. Heats":11,"No. Billets":475,"Cutting Length (m)":2.86,"Off Cuts (m)":5,"Total Production (KG)":104989,"Slug Wt (Kg)":5480,"Scrap Used (Kg)":111573.69,"SiMn Used (Kg)":1391,"FeSi Used (Kg)":43,"Al Used (Kg)":32,"% Total Yeild on Input":92.9,"Kg per Heat":9544,"Total Production in Ton":105.4,"Slag %":4.9,"Yield Loss %":6.8,"Scrap (kg) per Ton":1058.76},
+            {Date:"21-Oct-25","No. Heats":12,"No. Billets":565,"Cutting Length (m)":2.86,"Off Cuts (m)":9,"Total Production (KG)":127413,"Slug Wt (Kg)":5980,"Scrap Used (Kg)":134726.93,"SiMn Used (Kg)":1545,"FeSi Used (Kg)":57,"Al Used (Kg)":34,"% Total Yeild on Input":93.4,"Kg per Heat":10618,"Total Production in Ton":128.1,"Slag %":4.4,"Yield Loss %":6,"Scrap (kg) per Ton":1051.57},
+            {Date:"22-Oct-25","No. Heats":13,"No. Billets":625,"Cutting Length (m)":2.75,"Off Cuts (m)":13.5,"Total Production (KG)":138879,"Slug Wt (Kg)":6120,"Scrap Used (Kg)":146448.99,"SiMn Used (Kg)":1680,"FeSi Used (Kg)":56,"Al Used (Kg)":42,"% Total Yeild on Input":93.7,"Kg per Heat":10683,"Total Production in Ton":139.9,"Slag %":4.2,"Yield Loss %":5.6,"Scrap (kg) per Ton":1046.52},
+            {Date:"23-Oct-25","No. Heats":11,"No. Billets":538,"Cutting Length (m)":2.75,"Off Cuts (m)":8,"Total Production (KG)":114564,"Slug Wt (Kg)":5700,"Scrap Used (Kg)":121466.64,"SiMn Used (Kg)":1385,"FeSi Used (Kg)":55,"Al Used (Kg)":39,"% Total Yeild on Input":93.2,"Kg per Heat":10415,"Total Production in Ton":115.2,"Slag %":4.7,"Yield Loss %":6.3,"Scrap (kg) per Ton":1054.47},
+            {Date:"24-Oct-25","No. Heats":12,"No. Billets":599,"Cutting Length (m)":2.7,"Off Cuts (m)":10.5,"Total Production (KG)":125341,"Slug Wt (Kg)":5620,"Scrap Used (Kg)":132270.61,"SiMn Used (Kg)":1610,"FeSi Used (Kg)":62,"Al Used (Kg)":54,"% Total Yeild on Input":93.5,"Kg per Heat":10445,"Total Production in Ton":126.2,"Slag %":4.2,"Yield Loss %":5.8,"Scrap (kg) per Ton":1048.39},
+            {Date:"25-Oct-25","No. Heats":12,"No. Billets":600,"Cutting Length (m)":2.86,"Off Cuts (m)":7,"Total Production (KG)":128605,"Slug Wt (Kg)":5860,"Scrap Used (Kg)":135809.65,"SiMn Used (Kg)":1660,"FeSi Used (Kg)":61,"Al Used (Kg)":60,"% Total Yeild on Input":93.5,"Kg per Heat":10717,"Total Production in Ton":129.2,"Slag %":4.3,"Yield Loss %":6.1,"Scrap (kg) per Ton":1051.53},
+            {Date:"27-Oct-25","No. Heats":12,"No. Billets":557,"Cutting Length (m)":2.86,"Off Cuts (m)":6.5,"Total Production (KG)":123163,"Slug Wt (Kg)":5400,"Scrap Used (Kg)":129848.63,"SiMn Used (Kg)":1631,"FeSi Used (Kg)":60,"Al Used (Kg)":60,"% Total Yeild on Input":93.6,"Kg per Heat":10264,"Total Production in Ton":123.7,"Slag %":4.2,"Yield Loss %":6,"Scrap (kg) per Ton":1049.93},
+            {Date:"28-Oct-25","No. Heats":12,"No. Billets":569,"Cutting Length (m)":2.75,"Off Cuts (m)":6,"Total Production (KG)":121786,"Slug Wt (Kg)":5640,"Scrap Used (Kg)":128700.26,"SiMn Used (Kg)":1633,"FeSi Used (Kg)":55,"Al Used (Kg)":59,"% Total Yeild on Input":93.4,"Kg per Heat":10149,"Total Production in Ton":122.3,"Slag %":4.4,"Yield Loss %":6.3,"Scrap (kg) per Ton":1052.7},
+            {Date:"29-Oct-25","No. Heats":12,"No. Billets":625,"Cutting Length (m)":2.75,"Off Cuts (m)":4,"Total Production (KG)":132652,"Slug Wt (Kg)":5800,"Scrap Used (Kg)":139836.52,"SiMn Used (Kg)":1650,"FeSi Used (Kg)":63,"Al Used (Kg)":39,"% Total Yeild on Input":93.7,"Kg per Heat":11054,"Total Production in Ton":133,"Slag %":4.1,"Yield Loss %":6.1,"Scrap (kg) per Ton":1051.67},
+            {Date:"30-Oct-25","No. Heats":11,"No. Billets":571,"Cutting Length (m)":2.86,"Off Cuts (m)":4,"Total Production (KG)":119747,"Slug Wt (Kg)":5640,"Scrap Used (Kg)":126640.87,"SiMn Used (Kg)":1490,"FeSi Used (Kg)":54,"Al Used (Kg)":46,"% Total Yeild on Input":93.4,"Kg per Heat":10886,"Total Production in Ton":120.1,"Slag %":4.5,"Yield Loss %":6.4,"Scrap (kg) per Ton":1054.8},
+            {Date:"31-Oct-25","No. Heats":13,"No. Billets":639,"Cutting Length (m)":2.86,"Off Cuts (m)":8.5,"Total Production (KG)":141375,"Slug Wt (Kg)":6200,"Scrap Used (Kg)":149050.75,"SiMn Used (Kg)":1696,"FeSi Used (Kg)":59,"Al Used (Kg)":58,"% Total Yeild on Input":93.7,"Kg per Heat":10875,"Total Production in Ton":142,"Slag %":4.2,"Yield Loss %":5.8,"Scrap (kg) per Ton":1049.34},
+            {Date:"1-Nov-25","No. Heats":11,"No. Billets":557,"Cutting Length (m)":2.7,"Off Cuts (m)":9.5,"Total Production (KG)":118959,"Slug Wt (Kg)":5900,"Scrap Used (Kg)":126107.59,"SiMn Used (Kg)":1589,"FeSi Used (Kg)":60,"Al Used (Kg)":46,"% Total Yeild on Input":93.1,"Kg per Heat":10814,"Total Production in Ton":119.7,"Slag %":4.7,"Yield Loss %":6.3,"Scrap (kg) per Ton":1053.49},
+            {Date:"3-Nov-25","No. Heats":12,"No. Billets":641,"Cutting Length (m)":2.62,"Off Cuts (m)":6,"Total Production (KG)":129777,"Slug Wt (Kg)":5900,"Scrap Used (Kg)":137033.77,"SiMn Used (Kg)":1595,"FeSi Used (Kg)":59,"Al Used (Kg)":57,"% Total Yeild on Input":93.5,"Kg per Heat":10815,"Total Production in Ton":130.2,"Slag %":4.3,"Yield Loss %":6.1,"Scrap (kg) per Ton":1052.1},
+            {Date:"4-Nov-25","No. Heats":13,"No. Billets":679,"Cutting Length (m)":2.62,"Off Cuts (m)":5,"Total Production (KG)":137366,"Slug Wt (Kg)":5860,"Scrap Used (Kg)":144658.26,"SiMn Used (Kg)":1680,"FeSi Used (Kg)":65,"Al Used (Kg)":60,"% Total Yeild on Input":93.8,"Kg per Heat":10567,"Total Production in Ton":137.8,"Slag %":4.1,"Yield Loss %":5.9,"Scrap (kg) per Ton":1050.09},
+            {Date:"5-Nov-25","No. Heats":12,"No. Billets":576,"Cutting Length (m)":2.86,"Off Cuts (m)":5,"Total Production (KG)":126105,"Slug Wt (Kg)":5200,"Scrap Used (Kg)":132618.05,"SiMn Used (Kg)":1671,"FeSi Used (Kg)":60,"Al Used (Kg)":57,"% Total Yeild on Input":93.8,"Kg per Heat":10509,"Total Production in Ton":126.5,"Slag %":3.9,"Yield Loss %":5.9,"Scrap (kg) per Ton":1048.38},
+            {Date:"6-Nov-25","No. Heats":12,"No. Billets":533,"Cutting Length (m)":3,"Off Cuts (m)":7,"Total Production (KG)":122627,"Slug Wt (Kg)":5400,"Scrap Used (Kg)":129307.27,"SiMn Used (Kg)":1603,"FeSi Used (Kg)":65,"Al Used (Kg)":57,"% Total Yeild on Input":93.6,"Kg per Heat":10219,"Total Production in Ton":123.2,"Slag %":4.2,"Yield Loss %":6,"Scrap (kg) per Ton":1049.77},
+            {Date:"7-Nov-25","No. Heats":12,"No. Billets":588,"Cutting Length (m)":2.86,"Off Cuts (m)":6,"Total Production (KG)":132549,"Slug Wt (Kg)":5600,"Scrap Used (Kg)":139530.49,"SiMn Used (Kg)":1610,"FeSi Used (Kg)":61,"Al Used (Kg)":57,"% Total Yeild on Input":93.8,"Kg per Heat":11046,"Total Production in Ton":133,"Slag %":4,"Yield Loss %":5.8,"Scrap (kg) per Ton":1048.94},
+            {Date:"8-Nov-25","No. Heats":12,"No. Billets":615,"Cutting Length (m)":2.62,"Off Cuts (m)":8,"Total Production (KG)":128253,"Slug Wt (Kg)":5380,"Scrap Used (Kg)":134969.33,"SiMn Used (Kg)":1695,"FeSi Used (Kg)":62,"Al Used (Kg)":56,"% Total Yeild on Input":93.8,"Kg per Heat":10688,"Total Production in Ton":128.9,"Slag %":4,"Yield Loss %":5.8,"Scrap (kg) per Ton":1047.24},
+            {Date:"10-Nov-25","No. Heats":14,"No. Billets":636,"Cutting Length (m)":3,"Off Cuts (m)":6,"Total Production (KG)":146657,"Slug Wt (Kg)":6340,"Scrap Used (Kg)":154526.97,"SiMn Used (Kg)":1891,"FeSi Used (Kg)":72,"Al Used (Kg)":70,"% Total Yeild on Input":93.7,"Kg per Heat":10476,"Total Production in Ton":147.1,"Slag %":4.1,"Yield Loss %":6,"Scrap (kg) per Ton":1050.29},
+            {Date:"11-Nov-25","No. Heats":14,"No. Billets":701,"Cutting Length (m)":2.63,"Off Cuts (m)":3.5,"Total Production (KG)":141689,"Slug Wt (Kg)":6100,"Scrap Used (Kg)":149266.89,"SiMn Used (Kg)":1841,"FeSi Used (Kg)":70,"Al Used (Kg)":69,"% Total Yeild on Input":93.7,"Kg per Heat":10121,"Total Production in Ton":142,"Slag %":4.1,"Yield Loss %":6.1,"Scrap (kg) per Ton":1051.44},
+            {Date:"12-Nov-25","No. Heats":13,"No. Billets":682,"Cutting Length (m)":2.62,"Off Cuts (m)":8.5,"Total Production (KG)":138241,"Slug Wt (Kg)":5840,"Scrap Used (Kg)":145521.81,"SiMn Used (Kg)":1720,"FeSi Used (Kg)":70,"Al Used (Kg)":67,"% Total Yeild on Input":93.8,"Kg per Heat":10634,"Total Production in Ton":138.9,"Slag %":4,"Yield Loss %":5.7,"Scrap (kg) per Ton":1047.61},
+            {Date:"13-Nov-25","No. Heats":13,"No. Billets":580,"Cutting Length (m)":3.05,"Off Cuts (m)":7.5,"Total Production (KG)":134859,"Slug Wt (Kg)":5640,"Scrap Used (Kg)":141903.99,"SiMn Used (Kg)":1860,"FeSi Used (Kg)":57,"Al Used (Kg)":59,"% Total Yeild on Input":93.7,"Kg per Heat":10374,"Total Production in Ton":135.4,"Slag %":4,"Yield Loss %":5.9,"Scrap (kg) per Ton":1047.67},
+            {Date:"14-Nov-25","No. Heats":13,"No. Billets":620,"Cutting Length (m)":2.74,"Off Cuts (m)":7,"Total Production (KG)":138602,"Slug Wt (Kg)":4900,"Scrap Used (Kg)":144937.02,"SiMn Used (Kg)":1655,"FeSi Used (Kg)":70,"Al Used (Kg)":22,"% Total Yeild on Input":94.5,"Kg per Heat":10662,"Total Production in Ton":139.2,"Slag %":3.4,"Yield Loss %":5.1,"Scrap (kg) per Ton":1041.58},
+            {Date:"15-Nov-25","No. Heats":7,"No. Billets":341,"Cutting Length (m)":2.84,"Off Cuts (m)":6.5,"Total Production (KG)":75070,"Slug Wt (Kg)":3800,"Scrap Used (Kg)":79658.7,"SiMn Used (Kg)":1217,"FeSi Used (Kg)":40,"Al Used (Kg)":11,"% Total Yeild on Input":92.8,"Kg per Heat":10724,"Total Production in Ton":75.6,"Slag %":4.8,"Yield Loss %":6.6,"Scrap (kg) per Ton":1053.96},
+            {Date:"17-Nov-25","No. Heats":12,"No. Billets":540,"Cutting Length (m)":3.05,"Off Cuts (m)":15.5,"Total Production (KG)":128012,"Slug Wt (Kg)":5340,"Scrap Used (Kg)":134685.52,"SiMn Used (Kg)":1592,"FeSi Used (Kg)":36,"Al Used (Kg)":15,"% Total Yeild on Input":93.9,"Kg per Heat":10668,"Total Production in Ton":129.2,"Slag %":4,"Yield Loss %":5.2,"Scrap (kg) per Ton":1042.23},
+            {Date:"18-Nov-25","No. Heats":11,"No. Billets":490,"Cutting Length (m)":3.05,"Off Cuts (m)":12.5,"Total Production (KG)":116039,"Slug Wt (Kg)":4820,"Scrap Used (Kg)":122067.59,"SiMn Used (Kg)":1428,"FeSi Used (Kg)":29,"Al Used (Kg)":15,"% Total Yeild on Input":93.9,"Kg per Heat":10549,"Total Production in Ton":117,"Slag %":3.9,"Yield Loss %":5.3,"Scrap (kg) per Ton":1043.13},
+            {Date:"19-Nov-25","No. Heats":4,"No. Billets":181,"Cutting Length (m)":3.05,"Off Cuts (m)":4.5,"Total Production (KG)":42854,"Slug Wt (Kg)":2200,"Scrap Used (Kg)":45504.54,"SiMn Used (Kg)":680,"FeSi Used (Kg)":0,"Al Used (Kg)":6,"% Total Yeild on Input":92.8,"Kg per Heat":10714,"Total Production in Ton":43.2,"Slag %":4.8,"Yield Loss %":6.5,"Scrap (kg) per Ton":1053.17},
+            {Date:"25-Nov-25","No. Heats":6,"No. Billets":274,"Cutting Length (m)":2.84,"Off Cuts (m)":6,"Total Production (KG)":60380,"Slug Wt (Kg)":3800,"Scrap Used (Kg)":64821.8,"SiMn Used (Kg)":965,"FeSi Used (Kg)":0,"Al Used (Kg)":6,"% Total Yeild on Input":91.8,"Kg per Heat":10063,"Total Production in Ton":60.9,"Slag %":5.9,"Yield Loss %":7.5,"Scrap (kg) per Ton":1065.25},
+            {Date:"26-Nov-25","No. Heats":4,"No. Billets":166,"Cutting Length (m)":2.96,"Off Cuts (m)":5.5,"Total Production (KG)":38335,"Slug Wt (Kg)":2800,"Scrap Used (Kg)":41546.35,"SiMn Used (Kg)":660,"FeSi Used (Kg)":0,"Al Used (Kg)":4,"% Total Yeild on Input":90.8,"Kg per Heat":9584,"Total Production in Ton":38.8,"Slag %":6.7,"Yield Loss %":8.2,"Scrap (kg) per Ton":1071.7},
+            {Date:"27-Nov-25","No. Heats":10,"No. Billets":446,"Cutting Length (m)":3.05,"Off Cuts (m)":13.5,"Total Production (KG)":108866,"Slug Wt (Kg)":5600,"Scrap Used (Kg)":115610.66,"SiMn Used (Kg)":1293,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":93.1,"Kg per Heat":10887,"Total Production in Ton":109.9,"Slag %":4.8,"Yield Loss %":6,"Scrap (kg) per Ton":1051.72},
+            {Date:"28-Nov-25","No. Heats":6,"No. Billets":270,"Cutting Length (m)":3.07,"Off Cuts (m)":10.5,"Total Production (KG)":64730,"Slug Wt (Kg)":3600,"Scrap Used (Kg)":69013.3,"SiMn Used (Kg)":890,"FeSi Used (Kg)":0,"Al Used (Kg)":11,"% Total Yeild on Input":92.6,"Kg per Heat":10788,"Total Production in Ton":65.6,"Slag %":5.2,"Yield Loss %":6.2,"Scrap (kg) per Ton":1052.77},
+            {Date:"29-Nov-25","No. Heats":10,"No. Billets":450,"Cutting Length (m)":2.96,"Off Cuts (m)":30,"Total Production (KG)":104874,"Slug Wt (Kg)":4800,"Scrap Used (Kg)":110770.74,"SiMn Used (Kg)":1298,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":93.6,"Kg per Heat":10487,"Total Production in Ton":107.2,"Slag %":4.3,"Yield Loss %":4.3,"Scrap (kg) per Ton":1033.03},
+            {Date:"1-Dec-25","No. Heats":9,"No. Billets":401,"Cutting Length (m)":2.96,"Off Cuts (m)":20,"Total Production (KG)":92936,"Slug Wt (Kg)":3860,"Scrap Used (Kg)":97763.96,"SiMn Used (Kg)":1190,"FeSi Used (Kg)":0,"Al Used (Kg)":8,"% Total Yeild on Input":93.9,"Kg per Heat":10326,"Total Production in Ton":94.5,"Slag %":3.9,"Yield Loss %":4.5,"Scrap (kg) per Ton":1034.47},
+            {Date:"2-Dec-25","No. Heats":9,"No. Billets":401,"Cutting Length (m)":2.96,"Off Cuts (m)":23.5,"Total Production (KG)":90304,"Slug Wt (Kg)":4200,"Scrap Used (Kg)":95449.04,"SiMn Used (Kg)":1250,"FeSi Used (Kg)":0,"Al Used (Kg)":4,"% Total Yeild on Input":93.4,"Kg per Heat":10034,"Total Production in Ton":92.1,"Slag %":4.4,"Yield Loss %":4.7,"Scrap (kg) per Ton":1035.81},
+            {Date:"3-Dec-25","No. Heats":9,"No. Billets":409,"Cutting Length (m)":2.84,"Off Cuts (m)":18,"Total Production (KG)":90826,"Slug Wt (Kg)":4160,"Scrap Used (Kg)":95935.86,"SiMn Used (Kg)":1210,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":93.5,"Kg per Heat":10092,"Total Production in Ton":92.2,"Slag %":4.3,"Yield Loss %":5.1,"Scrap (kg) per Ton":1040.08},
+            {Date:"4-Dec-25","No. Heats":8,"No. Billets":371,"Cutting Length (m)":2.84,"Off Cuts (m)":15.5,"Total Production (KG)":82324,"Slug Wt (Kg)":3860,"Scrap Used (Kg)":87045.84,"SiMn Used (Kg)":1193,"FeSi Used (Kg)":0,"Al Used (Kg)":8,"% Total Yeild on Input":93.3,"Kg per Heat":10291,"Total Production in Ton":83.5,"Slag %":4.4,"Yield Loss %":5.3,"Scrap (kg) per Ton":1041.96},
+            {Date:"5-Dec-25","No. Heats":8,"No. Billets":316,"Cutting Length (m)":2.84,"Off Cuts (m)":19.5,"Total Production (KG)":74259,"Slug Wt (Kg)":3640,"Scrap Used (Kg)":78677.99,"SiMn Used (Kg)":1190,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":93,"Kg per Heat":9282,"Total Production in Ton":75.8,"Slag %":4.6,"Yield Loss %":5.1,"Scrap (kg) per Ton":1038.11},
+            {Date:"6-Dec-25","No. Heats":7,"No. Billets":301,"Cutting Length (m)":3.05,"Off Cuts (m)":6,"Total Production (KG)":71152,"Slug Wt (Kg)":3480,"Scrap Used (Kg)":75378.32,"SiMn Used (Kg)":970,"FeSi Used (Kg)":0,"Al Used (Kg)":11,"% Total Yeild on Input":93.2,"Kg per Heat":10165,"Total Production in Ton":71.6,"Slag %":4.6,"Yield Loss %":6.2,"Scrap (kg) per Ton":1052.43},
+            {Date:"8-Dec-25","No. Heats":9,"No. Billets":423,"Cutting Length (m)":2.84,"Off Cuts (m)":11,"Total Production (KG)":94060,"Slug Wt (Kg)":3680,"Scrap Used (Kg)":98717.4,"SiMn Used (Kg)":1190,"FeSi Used (Kg)":0,"Al Used (Kg)":15,"% Total Yeild on Input":94.1,"Kg per Heat":10451,"Total Production in Ton":94.9,"Slag %":3.7,"Yield Loss %":5,"Scrap (kg) per Ton":1039.97},
+            {Date:"9-Dec-25","No. Heats":8,"No. Billets":347,"Cutting Length (m)":3.01,"Off Cuts (m)":12,"Total Production (KG)":81610,"Slug Wt (Kg)":3500,"Scrap Used (Kg)":85961.1,"SiMn Used (Kg)":1086,"FeSi Used (Kg)":0,"Al Used (Kg)":11,"% Total Yeild on Input":93.7,"Kg per Heat":10201,"Total Production in Ton":82.6,"Slag %":4.1,"Yield Loss %":5.2,"Scrap (kg) per Ton":1041.3},
+            {Date:"10-Dec-25","No. Heats":9,"No. Billets":396,"Cutting Length (m)":3.01,"Off Cuts (m)":9,"Total Production (KG)":92474,"Slug Wt (Kg)":3720,"Scrap Used (Kg)":97155.94,"SiMn Used (Kg)":1190,"FeSi Used (Kg)":0,"Al Used (Kg)":13,"% Total Yeild on Input":94,"Kg per Heat":10275,"Total Production in Ton":93.2,"Slag %":3.8,"Yield Loss %":5.3,"Scrap (kg) per Ton":1042.66},
+            {Date:"11-Dec-25","No. Heats":9,"No. Billets":392,"Cutting Length (m)":2.96,"Off Cuts (m)":19.5,"Total Production (KG)":90846,"Slug Wt (Kg)":3680,"Scrap Used (Kg)":95471.26,"SiMn Used (Kg)":1234,"FeSi Used (Kg)":0,"Al Used (Kg)":12,"% Total Yeild on Input":93.9,"Kg per Heat":10094,"Total Production in Ton":92.4,"Slag %":3.9,"Yield Loss %":4.5,"Scrap (kg) per Ton":1033.5},
+            {Date:"12-Dec-25","No. Heats":9,"No. Billets":420,"Cutting Length (m)":2.84,"Off Cuts (m)":19,"Total Production (KG)":93309,"Slug Wt (Kg)":3700,"Scrap Used (Kg)":97979.09,"SiMn Used (Kg)":1180,"FeSi Used (Kg)":0,"Al Used (Kg)":14,"% Total Yeild on Input":94.1,"Kg per Heat":10368,"Total Production in Ton":94.8,"Slag %":3.8,"Yield Loss %":4.4,"Scrap (kg) per Ton":1033.53},
+            {Date:"13-Dec-25","No. Heats":9,"No. Billets":400,"Cutting Length (m)":2.84,"Off Cuts (m)":24,"Total Production (KG)":89320,"Slug Wt (Kg)":4200,"Scrap Used (Kg)":94455.2,"SiMn Used (Kg)":1192,"FeSi Used (Kg)":0,"Al Used (Kg)":13,"% Total Yeild on Input":93.4,"Kg per Heat":9924,"Total Production in Ton":91.2,"Slag %":4.4,"Yield Loss %":4.7,"Scrap (kg) per Ton":1035.65},
+            {Date:"15-Dec-25","No. Heats":9,"No. Billets":396,"Cutting Length (m)":3.01,"Off Cuts (m)":17,"Total Production (KG)":92462,"Slug Wt (Kg)":3860,"Scrap Used (Kg)":97285.22,"SiMn Used (Kg)":1180,"FeSi Used (Kg)":0,"Al Used (Kg)":14,"% Total Yeild on Input":93.9,"Kg per Heat":10274,"Total Production in Ton":93.8,"Slag %":4,"Yield Loss %":4.8,"Scrap (kg) per Ton":1037.19},
+            {Date:"16-Dec-25","No. Heats":9,"No. Billets":400,"Cutting Length (m)":3.01,"Off Cuts (m)":26,"Total Production (KG)":94710,"Slug Wt (Kg)":3900,"Scrap Used (Kg)":99596.1,"SiMn Used (Kg)":1176,"FeSi Used (Kg)":0,"Al Used (Kg)":13,"% Total Yeild on Input":94,"Kg per Heat":10523,"Total Production in Ton":96.8,"Slag %":3.9,"Yield Loss %":4,"Scrap (kg) per Ton":1029.41},
+            {Date:"17-Dec-25","No. Heats":11,"No. Billets":502,"Cutting Length (m)":3.01,"Off Cuts (m)":21.5,"Total Production (KG)":113828,"Slug Wt (Kg)":4600,"Scrap Used (Kg)":119612.28,"SiMn Used (Kg)":1496,"FeSi Used (Kg)":0,"Al Used (Kg)":17,"% Total Yeild on Input":94,"Kg per Heat":10348,"Total Production in Ton":115.5,"Slag %":3.8,"Yield Loss %":4.6,"Scrap (kg) per Ton":1035.46},
+            {Date:"18-Dec-25","No. Heats":9,"No. Billets":413,"Cutting Length (m)":2.84,"Off Cuts (m)":21,"Total Production (KG)":91932,"Slug Wt (Kg)":4200,"Scrap Used (Kg)":97093.32,"SiMn Used (Kg)":1240,"FeSi Used (Kg)":0,"Al Used (Kg)":12,"% Total Yeild on Input":93.5,"Kg per Heat":10215,"Total Production in Ton":93.6,"Slag %":4.3,"Yield Loss %":4.8,"Scrap (kg) per Ton":1037.54},
+            {Date:"19-Dec-25","No. Heats":10,"No. Billets":445,"Cutting Length (m)":3.01,"Off Cuts (m)":24.5,"Total Production (KG)":101961,"Slug Wt (Kg)":4800,"Scrap Used (Kg)":107828.61,"SiMn Used (Kg)":1302,"FeSi Used (Kg)":0,"Al Used (Kg)":15,"% Total Yeild on Input":93.4,"Kg per Heat":10196,"Total Production in Ton":103.9,"Slag %":4.5,"Yield Loss %":4.8,"Scrap (kg) per Ton":1037.97},
+            {Date:"20-Dec-25","No. Heats":9,"No. Billets":391,"Cutting Length (m)":3.01,"Off Cuts (m)":22.5,"Total Production (KG)":91738,"Slug Wt (Kg)":3480,"Scrap Used (Kg)":96170.18,"SiMn Used (Kg)":1226,"FeSi Used (Kg)":0,"Al Used (Kg)":13,"% Total Yeild on Input":94.2,"Kg per Heat":10193,"Total Production in Ton":93.5,"Slag %":3.6,"Yield Loss %":4,"Scrap (kg) per Ton":1028.51},
+            {Date:"22-Dec-25","No. Heats":14,"No. Billets":650,"Cutting Length (m)":2.84,"Off Cuts (m)":16.5,"Total Production (KG)":143413,"Slug Wt (Kg)":5840,"Scrap Used (Kg)":150745.53,"SiMn Used (Kg)":2020,"FeSi Used (Kg)":0,"Al Used (Kg)":23,"% Total Yeild on Input":93.9,"Kg per Heat":10244,"Total Production in Ton":144.7,"Slag %":3.9,"Yield Loss %":5.3,"Scrap (kg) per Ton":1041.72},
+            {Date:"23-Dec-25","No. Heats":11,"No. Billets":497,"Cutting Length (m)":2.84,"Off Cuts (m)":12.5,"Total Production (KG)":109647,"Slug Wt (Kg)":5260,"Scrap Used (Kg)":116056.07,"SiMn Used (Kg)":1380,"FeSi Used (Kg)":0,"Al Used (Kg)":18,"% Total Yeild on Input":93.4,"Kg per Heat":9968,"Total Production in Ton":110.6,"Slag %":4.5,"Yield Loss %":5.8,"Scrap (kg) per Ton":1049.06},
+            {Date:"24-Dec-25","No. Heats":3,"No. Billets":130,"Cutting Length (m)":2.84,"Off Cuts (m)":6.5,"Total Production (KG)":28929,"Slug Wt (Kg)":2000,"Scrap Used (Kg)":31238.29,"SiMn Used (Kg)":380,"FeSi Used (Kg)":0,"Al Used (Kg)":6,"% Total Yeild on Input":91.5,"Kg per Heat":9643,"Total Production in Ton":29.4,"Slag %":6.4,"Yield Loss %":6.9,"Scrap (kg) per Ton":1061.11},
+            {Date:"29-Dec-25","No. Heats":6,"No. Billets":249,"Cutting Length (m)":3.01,"Off Cuts (m)":12,"Total Production (KG)":58046,"Slug Wt (Kg)":3860,"Scrap Used (Kg)":62525.06,"SiMn Used (Kg)":820,"FeSi Used (Kg)":0,"Al Used (Kg)":14,"% Total Yeild on Input":91.6,"Kg per Heat":9674,"Total Production in Ton":59,"Slag %":6.2,"Yield Loss %":6.9,"Scrap (kg) per Ton":1059.96},
+            {Date:"30-Dec-25","No. Heats":7,"No. Billets":295,"Cutting Length (m)":3.01,"Off Cuts (m)":10,"Total Production (KG)":69142,"Slug Wt (Kg)":4420,"Scrap Used (Kg)":74297.62,"SiMn Used (Kg)":898,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":91.9,"Kg per Heat":9877,"Total Production in Ton":69.9,"Slag %":5.9,"Yield Loss %":7,"Scrap (kg) per Ton":1062.5},
+            {Date:"31-Dec-25","No. Heats":3,"No. Billets":128,"Cutting Length (m)":3.01,"Off Cuts (m)":10.5,"Total Production (KG)":30475,"Slug Wt (Kg)":3200,"Scrap Used (Kg)":34011.75,"SiMn Used (Kg)":440,"FeSi Used (Kg)":0,"Al Used (Kg)":8,"% Total Yeild on Input":88.4,"Kg per Heat":10158,"Total Production in Ton":31.3,"Slag %":9.4,"Yield Loss %":9.2,"Scrap (kg) per Ton":1086.66},
+            {Date:"2-Jan-26","No. Heats":5,"No. Billets":200,"Cutting Length (m)":3.01,"Off Cuts (m)":12,"Total Production (KG)":47278,"Slug Wt (Kg)":4200,"Scrap Used (Kg)":51992.78,"SiMn Used (Kg)":845,"FeSi Used (Kg)":0,"Al Used (Kg)":12,"% Total Yeild on Input":89.5,"Kg per Heat":9456,"Total Production in Ton":48.2,"Slag %":8.1,"Yield Loss %":8.8,"Scrap (kg) per Ton":1078.24},
+            {Date:"3-Jan-26","No. Heats":5,"No. Billets":205,"Cutting Length (m)":3.01,"Off Cuts (m)":6,"Total Production (KG)":47867,"Slug Wt (Kg)":3860,"Scrap Used (Kg)":52244.27,"SiMn Used (Kg)":770,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":90.3,"Kg per Heat":9573,"Total Production in Ton":48.3,"Slag %":7.4,"Yield Loss %":8.8,"Scrap (kg) per Ton":1080.81},
+            {Date:"5-Jan-26","No. Heats":5,"No. Billets":207,"Cutting Length (m)":2.97,"Off Cuts (m)":10,"Total Production (KG)":48500,"Slug Wt (Kg)":3640,"Scrap Used (Kg)":52661.4,"SiMn Used (Kg)":750,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":90.8,"Kg per Heat":9700,"Total Production in Ton":49.3,"Slag %":6.9,"Yield Loss %":7.7,"Scrap (kg) per Ton":1068.51},
+            {Date:"6-Jan-26","No. Heats":6,"No. Billets":242,"Cutting Length (m)":3.01,"Off Cuts (m)":16,"Total Production (KG)":57320,"Slug Wt (Kg)":3260,"Scrap Used (Kg)":61185.8,"SiMn Used (Kg)":775,"FeSi Used (Kg)":0,"Al Used (Kg)":7,"% Total Yeild on Input":92.5,"Kg per Heat":9553,"Total Production in Ton":58.6,"Slag %":5.3,"Yield Loss %":5.5,"Scrap (kg) per Ton":1044.55},
+            {Date:"7-Jan-26","No. Heats":6,"No. Billets":220,"Cutting Length (m)":3.01,"Off Cuts (m)":16,"Total Production (KG)":52221,"Slug Wt (Kg)":3460,"Scrap Used (Kg)":56237.81,"SiMn Used (Kg)":748,"FeSi Used (Kg)":0,"Al Used (Kg)":7,"% Total Yeild on Input":91.6,"Kg per Heat":8704,"Total Production in Ton":53.5,"Slag %":6.2,"Yield Loss %":6.2,"Scrap (kg) per Ton":1051.63},
+            {Date:"8-Jan-26","No. Heats":3,"No. Billets":124,"Cutting Length (m)":2.97,"Off Cuts (m)":9,"Total Production (KG)":29051,"Slug Wt (Kg)":2280,"Scrap Used (Kg)":31644.31,"SiMn Used (Kg)":375,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":90.7,"Kg per Heat":9684,"Total Production in Ton":29.8,"Slag %":7.2,"Yield Loss %":7.1,"Scrap (kg) per Ton":1063.41},
+            {Date:"9-Jan-26","No. Heats":5,"No. Billets":210,"Cutting Length (m)":2.97,"Off Cuts (m)":11.5,"Total Production (KG)":48910,"Slug Wt (Kg)":3240,"Scrap Used (Kg)":52671.5,"SiMn Used (Kg)":623,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":91.8,"Kg per Heat":9782,"Total Production in Ton":49.8,"Slag %":6.2,"Yield Loss %":6.5,"Scrap (kg) per Ton":1057.39},
+            {Date:"10-Jan-26","No. Heats":6,"No. Billets":251,"Cutting Length (m)":2.97,"Off Cuts (m)":16,"Total Production (KG)":58633,"Slug Wt (Kg)":3840,"Scrap Used (Kg)":63097.73,"SiMn Used (Kg)":770,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":91.8,"Kg per Heat":9772,"Total Production in Ton":59.9,"Slag %":6.1,"Yield Loss %":6.2,"Scrap (kg) per Ton":1053.58},
+            {Date:"12-Jan-26","No. Heats":5,"No. Billets":210,"Cutting Length (m)":3.01,"Off Cuts (m)":11.5,"Total Production (KG)":49557,"Slug Wt (Kg)":3160,"Scrap Used (Kg)":53244.17,"SiMn Used (Kg)":623,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":92,"Kg per Heat":9911,"Total Production in Ton":50.5,"Slag %":5.9,"Yield Loss %":6.3,"Scrap (kg) per Ton":1055.18},
+            {Date:"13-Jan-26","No. Heats":4,"No. Billets":161,"Cutting Length (m)":3.01,"Off Cuts (m)":8,"Total Production (KG)":37691,"Slug Wt (Kg)":2860,"Scrap Used (Kg)":40956.51,"SiMn Used (Kg)":500,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":90.9,"Kg per Heat":9423,"Total Production in Ton":38.3,"Slag %":7,"Yield Loss %":7.6,"Scrap (kg) per Ton":1068.83},
+            {Date:"14-Jan-26","No. Heats":5,"No. Billets":205,"Cutting Length (m)":2.97,"Off Cuts (m)":11,"Total Production (KG)":47728,"Slug Wt (Kg)":3100,"Scrap Used (Kg)":51336.28,"SiMn Used (Kg)":620,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":91.9,"Kg per Heat":9546,"Total Production in Ton":48.6,"Slag %":6,"Yield Loss %":6.5,"Scrap (kg) per Ton":1056.49},
+            {Date:"15-Jan-26","No. Heats":4,"No. Billets":159,"Cutting Length (m)":2.97,"Off Cuts (m)":5.5,"Total Production (KG)":36785,"Slug Wt (Kg)":2960,"Scrap Used (Kg)":40142.45,"SiMn Used (Kg)":553,"FeSi Used (Kg)":0,"Al Used (Kg)":5,"% Total Yeild on Input":90.4,"Kg per Heat":9196,"Total Production in Ton":37.2,"Slag %":7.4,"Yield Loss %":8.6,"Scrap (kg) per Ton":1078.61},
+            {Date:"16-Jan-26","No. Heats":3,"No. Billets":115,"Cutting Length (m)":2.97,"Off Cuts (m)":7.5,"Total Production (KG)":26877,"Slug Wt (Kg)":3020,"Scrap Used (Kg)":30195.97,"SiMn Used (Kg)":537,"FeSi Used (Kg)":0,"Al Used (Kg)":6,"% Total Yeild on Input":87.4,"Kg per Heat":8959,"Total Production in Ton":27.5,"Slag %":10,"Yield Loss %":10.6,"Scrap (kg) per Ton":1099.4},
+            {Date:"17-Jan-26","No. Heats":5,"No. Billets":198,"Cutting Length (m)":2.97,"Off Cuts (m)":6,"Total Production (KG)":45743,"Slug Wt (Kg)":3840,"Scrap Used (Kg)":50078.83,"SiMn Used (Kg)":666,"FeSi Used (Kg)":0,"Al Used (Kg)":8,"% Total Yeild on Input":90.1,"Kg per Heat":9149,"Total Production in Ton":46.2,"Slag %":7.7,"Yield Loss %":8.9,"Scrap (kg) per Ton":1083.63},
+            {Date:"19-Jan-26","No. Heats":5,"No. Billets":198,"Cutting Length (m)":3.01,"Off Cuts (m)":10.5,"Total Production (KG)":46699,"Slug Wt (Kg)":3280,"Scrap Used (Kg)":50478.79,"SiMn Used (Kg)":600,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":91.4,"Kg per Heat":9340,"Total Production in Ton":47.5,"Slag %":6.5,"Yield Loss %":7,"Scrap (kg) per Ton":1062.19},
+            {Date:"20-Jan-26","No. Heats":7,"No. Billets":295,"Cutting Length (m)":3.01,"Off Cuts (m)":15,"Total Production (KG)":69527,"Slug Wt (Kg)":3840,"Scrap Used (Kg)":74100.67,"SiMn Used (Kg)":882,"FeSi Used (Kg)":4,"Al Used (Kg)":8,"% Total Yeild on Input":92.7,"Kg per Heat":9932,"Total Production in Ton":70.7,"Slag %":5.2,"Yield Loss %":5.7,"Scrap (kg) per Ton":1048.03},
+            {Date:"21-Jan-26","No. Heats":16,"No. Billets":695,"Cutting Length (m)":2.97,"Off Cuts (m)":20,"Total Production (KG)":160480,"Slug Wt (Kg)":5860,"Scrap Used (Kg)":168003.4,"SiMn Used (Kg)":1935,"FeSi Used (Kg)":0,"Al Used (Kg)":16,"% Total Yeild on Input":94.4,"Kg per Heat":10030,"Total Production in Ton":162.1,"Slag %":3.5,"Yield Loss %":4.7,"Scrap (kg) per Ton":1036.74},
+            {Date:"22-Jan-26","No. Heats":13,"No. Billets":568,"Cutting Length (m)":2.97,"Off Cuts (m)":21.5,"Total Production (KG)":131551,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":137775.11,"SiMn Used (Kg)":1807,"FeSi Used (Kg)":16,"Al Used (Kg)":12,"% Total Yeild on Input":94.2,"Kg per Heat":10119,"Total Production in Ton":133.2,"Slag %":3.5,"Yield Loss %":4.6,"Scrap (kg) per Ton":1034.05},
+            {Date:"23-Jan-26","No. Heats":15,"No. Billets":648,"Cutting Length (m)":2.97,"Off Cuts (m)":18,"Total Production (KG)":149577,"Slug Wt (Kg)":5840,"Scrap Used (Kg)":156971.17,"SiMn Used (Kg)":1990,"FeSi Used (Kg)":24,"Al Used (Kg)":19,"% Total Yeild on Input":94.1,"Kg per Heat":9972,"Total Production in Ton":151,"Slag %":3.7,"Yield Loss %":5,"Scrap (kg) per Ton":1039.61},
+            {Date:"24-Jan-26","No. Heats":14,"No. Billets":611,"Cutting Length (m)":2.97,"Off Cuts (m)":12.5,"Total Production (KG)":140692,"Slug Wt (Kg)":5820,"Scrap Used (Kg)":147977.12,"SiMn Used (Kg)":1840,"FeSi Used (Kg)":8,"Al Used (Kg)":14,"% Total Yeild on Input":93.9,"Kg per Heat":10049,"Total Production in Ton":141.7,"Slag %":3.9,"Yield Loss %":5.4,"Scrap (kg) per Ton":1044.5},
+            {Date:"26-Jan-26","No. Heats":15,"No. Billets":639,"Cutting Length (m)":2.97,"Off Cuts (m)":14.5,"Total Production (KG)":147249,"Slug Wt (Kg)":5280,"Scrap Used (Kg)":154054.29,"SiMn Used (Kg)":2175,"FeSi Used (Kg)":5,"Al Used (Kg)":14,"% Total Yeild on Input":94.2,"Kg per Heat":9817,"Total Production in Ton":148.4,"Slag %":3.4,"Yield Loss %":5,"Scrap (kg) per Ton":1038.19},
+            {Date:"27-Jan-26","No. Heats":12,"No. Billets":498,"Cutting Length (m)":3.07,"Off Cuts (m)":18.5,"Total Production (KG)":119147,"Slug Wt (Kg)":4720,"Scrap Used (Kg)":125105.67,"SiMn Used (Kg)":1492,"FeSi Used (Kg)":3,"Al Used (Kg)":12,"% Total Yeild on Input":94.1,"Kg per Heat":9929,"Total Production in Ton":120.6,"Slag %":3.8,"Yield Loss %":4.7,"Scrap (kg) per Ton":1037.37},
+            {Date:"28-Jan-26","No. Heats":12,"No. Billets":484,"Cutting Length (m)":3.07,"Off Cuts (m)":20.5,"Total Production (KG)":115991,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":122059.51,"SiMn Used (Kg)":1548,"FeSi Used (Kg)":3,"Al Used (Kg)":13,"% Total Yeild on Input":93.8,"Kg per Heat":9666,"Total Production in Ton":117.6,"Slag %":4,"Yield Loss %":4.9,"Scrap (kg) per Ton":1037.92},
+            {Date:"29-Jan-26","No. Heats":14,"No. Billets":601,"Cutting Length (m)":3.07,"Off Cuts (m)":13,"Total Production (KG)":143071,"Slug Wt (Kg)":5480,"Scrap Used (Kg)":150036.51,"SiMn Used (Kg)":1730,"FeSi Used (Kg)":0,"Al Used (Kg)":8,"% Total Yeild on Input":94.3,"Kg per Heat":10219,"Total Production in Ton":144.1,"Slag %":3.7,"Yield Loss %":5.1,"Scrap (kg) per Ton":1041.26},
+            {Date:"30-Jan-26","No. Heats":14,"No. Billets":590,"Cutting Length (m)":3.07,"Off Cuts (m)":17,"Total Production (KG)":140779,"Slug Wt (Kg)":5360,"Scrap Used (Kg)":147600.39,"SiMn Used (Kg)":1746,"FeSi Used (Kg)":0,"Al Used (Kg)":11,"% Total Yeild on Input":94.3,"Kg per Heat":10056,"Total Production in Ton":142.1,"Slag %":3.6,"Yield Loss %":4.9,"Scrap (kg) per Ton":1038.61},
+            {Date:"31-Jan-26","No. Heats":12,"No. Billets":448,"Cutting Length (m)":3.07,"Off Cuts (m)":23.5,"Total Production (KG)":107712,"Slug Wt (Kg)":4900,"Scrap Used (Kg)":113738.12,"SiMn Used (Kg)":1490,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":93.5,"Kg per Heat":8976,"Total Production in Ton":109.6,"Slag %":4.3,"Yield Loss %":4.9,"Scrap (kg) per Ton":1038.17},
+            {Date:"2-Feb-26","No. Heats":12,"No. Billets":518,"Cutting Length (m)":2.975,"Off Cuts (m)":9,"Total Production (KG)":119354,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":125456.14,"SiMn Used (Kg)":1518,"FeSi Used (Kg)":0,"Al Used (Kg)":17,"% Total Yeild on Input":94,"Kg per Heat":9946,"Total Production in Ton":120.1,"Slag %":3.9,"Yield Loss %":5.5,"Scrap (kg) per Ton":1044.94},
+            {Date:"3-Feb-26","No. Heats":14,"No. Billets":576,"Cutting Length (m)":2.975,"Off Cuts (m)":19.5,"Total Production (KG)":133449,"Slug Wt (Kg)":5460,"Scrap Used (Kg)":140298.09,"SiMn Used (Kg)":1765,"FeSi Used (Kg)":0,"Al Used (Kg)":11,"% Total Yeild on Input":93.9,"Kg per Heat":9532,"Total Production in Ton":135,"Slag %":3.9,"Yield Loss %":5,"Scrap (kg) per Ton":1039.4},
+            {Date:"4-Feb-26","No. Heats":12,"No. Billets":530,"Cutting Length (m)":2.975,"Off Cuts (m)":7,"Total Production (KG)":121949,"Slug Wt (Kg)":4880,"Scrap Used (Kg)":128097.29,"SiMn Used (Kg)":1498,"FeSi Used (Kg)":0,"Al Used (Kg)":8,"% Total Yeild on Input":94.1,"Kg per Heat":10162,"Total Production in Ton":122.5,"Slag %":3.8,"Yield Loss %":5.5,"Scrap (kg) per Ton":1045.7},
+            {Date:"5-Feb-26","No. Heats":14,"No. Billets":595,"Cutting Length (m)":3.11,"Off Cuts (m)":21,"Total Production (KG)":144101,"Slug Wt (Kg)":5680,"Scrap Used (Kg)":151278.81,"SiMn Used (Kg)":1720,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":94.2,"Kg per Heat":10293,"Total Production in Ton":145.7,"Slag %":3.8,"Yield Loss %":4.7,"Scrap (kg) per Ton":1037.94},
+            {Date:"6-Feb-26","No. Heats":12,"No. Billets":545,"Cutting Length (m)":2.99,"Off Cuts (m)":13,"Total Production (KG)":127429,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":133611.89,"SiMn Used (Kg)":1570,"FeSi Used (Kg)":0,"Al Used (Kg)":10,"% Total Yeild on Input":94.3,"Kg per Heat":10619,"Total Production in Ton":128.4,"Slag %":3.6,"Yield Loss %":5,"Scrap (kg) per Ton":1040.19},
+            {Date:"7-Feb-26","No. Heats":12,"No. Billets":525,"Cutting Length (m)":2.99,"Off Cuts (m)":11,"Total Production (KG)":121718,"Slug Wt (Kg)":4820,"Scrap Used (Kg)":127803.38,"SiMn Used (Kg)":1493,"FeSi Used (Kg)":0,"Al Used (Kg)":3,"% Total Yeild on Input":94.1,"Kg per Heat":10143,"Total Production in Ton":122.6,"Slag %":3.8,"Yield Loss %":5.2,"Scrap (kg) per Ton":1042.6},
+            {Date:"9-Feb-26","No. Heats":12,"No. Billets":503,"Cutting Length (m)":2.99,"Off Cuts (m)":10.5,"Total Production (KG)":116614,"Slug Wt (Kg)":4680,"Scrap Used (Kg)":122506.94,"SiMn Used (Kg)":1597,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":9718,"Total Production in Ton":117.4,"Slag %":3.8,"Yield Loss %":5.4,"Scrap (kg) per Ton":1043.16},
+            {Date:"10-Feb-26","No. Heats":10,"No. Billets":426,"Cutting Length (m)":2.99,"Off Cuts (m)":14.5,"Total Production (KG)":99194,"Slug Wt (Kg)":4280,"Scrap Used (Kg)":104508.74,"SiMn Used (Kg)":1364,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.7,"Kg per Heat":9919,"Total Production in Ton":100.3,"Slag %":4.1,"Yield Loss %":5.2,"Scrap (kg) per Ton":1041.63},
+            {Date:"11-Feb-26","No. Heats":10,"No. Billets":436,"Cutting Length (m)":2.99,"Off Cuts (m)":10,"Total Production (KG)":101150,"Slug Wt (Kg)":4460,"Scrap Used (Kg)":106666.1,"SiMn Used (Kg)":1460,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.5,"Kg per Heat":10115,"Total Production in Ton":101.9,"Slag %":4.2,"Yield Loss %":5.7,"Scrap (kg) per Ton":1046.41},
+            {Date:"12-Feb-26","No. Heats":14,"No. Billets":587,"Cutting Length (m)":2.99,"Off Cuts (m)":14,"Total Production (KG)":136223,"Slug Wt (Kg)":5240,"Scrap Used (Kg)":142877.63,"SiMn Used (Kg)":1820,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.1,"Kg per Heat":9730,"Total Production in Ton":137.3,"Slag %":3.7,"Yield Loss %":5.1,"Scrap (kg) per Ton":1040.46},
+            {Date:"13-Feb-26","No. Heats":14,"No. Billets":584,"Cutting Length (m)":2.99,"Off Cuts (m)":16.5,"Total Production (KG)":135982,"Slug Wt (Kg)":5160,"Scrap Used (Kg)":142553.42,"SiMn Used (Kg)":1785,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.2,"Kg per Heat":9713,"Total Production in Ton":137.3,"Slag %":3.6,"Yield Loss %":4.9,"Scrap (kg) per Ton":1038.43},
+            {Date:"14-Feb-26","No. Heats":16,"No. Billets":688,"Cutting Length (m)":3.01,"Off Cuts (m)":13.5,"Total Production (KG)":160497,"Slug Wt (Kg)":5680,"Scrap Used (Kg)":167838.77,"SiMn Used (Kg)":1990,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.5,"Kg per Heat":10031,"Total Production in Ton":161.6,"Slag %":3.4,"Yield Loss %":4.9,"Scrap (kg) per Ton":1038.88},
+            {Date:"16-Feb-26","No. Heats":14,"No. Billets":613,"Cutting Length (m)":3.01,"Off Cuts (m)":17.5,"Total Production (KG)":143422,"Slug Wt (Kg)":5260,"Scrap Used (Kg)":150168.82,"SiMn Used (Kg)":1950,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.3,"Kg per Heat":10244,"Total Production in Ton":144.8,"Slag %":3.5,"Yield Loss %":4.8,"Scrap (kg) per Ton":1037.11},
+            {Date:"17-Feb-26","No. Heats":14,"No. Billets":586,"Cutting Length (m)":2.97,"Off Cuts (m)":15,"Total Production (KG)":135168,"Slug Wt (Kg)":5160,"Scrap Used (Kg)":141731.28,"SiMn Used (Kg)":1820,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.2,"Kg per Heat":9655,"Total Production in Ton":136.3,"Slag %":3.6,"Yield Loss %":5,"Scrap (kg) per Ton":1039.5},
+            {Date:"18-Feb-26","No. Heats":15,"No. Billets":628,"Cutting Length (m)":2.975,"Off Cuts (m)":14.5,"Total Production (KG)":144976,"Slug Wt (Kg)":5480,"Scrap Used (Kg)":151960.56,"SiMn Used (Kg)":2000,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.2,"Kg per Heat":9665,"Total Production in Ton":146.1,"Slag %":3.6,"Yield Loss %":5.1,"Scrap (kg) per Ton":1040.01},
+            {Date:"19-Feb-26","No. Heats":14,"No. Billets":582,"Cutting Length (m)":2.975,"Off Cuts (m)":9.5,"Total Production (KG)":134053,"Slug Wt (Kg)":5180,"Scrap Used (Kg)":140625.33,"SiMn Used (Kg)":1840,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.1,"Kg per Heat":9575,"Total Production in Ton":134.8,"Slag %":3.7,"Yield Loss %":5.4,"Scrap (kg) per Ton":1043.22},
+            {Date:"20-Feb-26","No. Heats":16,"No. Billets":697,"Cutting Length (m)":2.975,"Off Cuts (m)":12,"Total Production (KG)":160589,"Slug Wt (Kg)":6140,"Scrap Used (Kg)":168396.29,"SiMn Used (Kg)":2045,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.2,"Kg per Heat":10037,"Total Production in Ton":161.5,"Slag %":3.6,"Yield Loss %":5.2,"Scrap (kg) per Ton":1042.5},
+            {Date:"21-Feb-26","No. Heats":16,"No. Billets":647,"Cutting Length (m)":2.975,"Off Cuts (m)":14.5,"Total Production (KG)":149549,"Slug Wt (Kg)":5980,"Scrap Used (Kg)":157084.29,"SiMn Used (Kg)":2030,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":9347,"Total Production in Ton":150.7,"Slag %":3.8,"Yield Loss %":5.3,"Scrap (kg) per Ton":1042.45},
+            {Date:"23-Feb-26","No. Heats":14,"No. Billets":594,"Cutting Length (m)":3.01,"Off Cuts (m)":17.5,"Total Production (KG)":139019,"Slug Wt (Kg)":5480,"Scrap Used (Kg)":145943.99,"SiMn Used (Kg)":1815,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.1,"Kg per Heat":9930,"Total Production in Ton":140.4,"Slag %":3.8,"Yield Loss %":5,"Scrap (kg) per Ton":1039.54},
+            {Date:"24-Feb-26","No. Heats":13,"No. Billets":539,"Cutting Length (m)":3.01,"Off Cuts (m)":16.5,"Total Production (KG)":126195,"Slug Wt (Kg)":5200,"Scrap Used (Kg)":132708.95,"SiMn Used (Kg)":1765,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.8,"Kg per Heat":9707,"Total Production in Ton":127.5,"Slag %":3.9,"Yield Loss %":5.2,"Scrap (kg) per Ton":1040.93},
+            {Date:"25-Feb-26","No. Heats":12,"No. Billets":511,"Cutting Length (m)":3.01,"Off Cuts (m)":21.5,"Total Production (KG)":120090,"Slug Wt (Kg)":4960,"Scrap Used (Kg)":126300.5,"SiMn Used (Kg)":1570,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.9,"Kg per Heat":10008,"Total Production in Ton":121.8,"Slag %":3.9,"Yield Loss %":4.8,"Scrap (kg) per Ton":1037.14},
+            {Date:"26-Feb-26","No. Heats":13,"No. Billets":547,"Cutting Length (m)":3.01,"Off Cuts (m)":23.5,"Total Production (KG)":128588,"Slug Wt (Kg)":5160,"Scrap Used (Kg)":135085.48,"SiMn Used (Kg)":1770,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":9891,"Total Production in Ton":130.4,"Slag %":3.8,"Yield Loss %":4.7,"Scrap (kg) per Ton":1035.67},
+            {Date:"27-Feb-26","No. Heats":18,"No. Billets":780,"Cutting Length (m)":3.01,"Off Cuts (m)":16.5,"Total Production (KG)":182051,"Slug Wt (Kg)":6240,"Scrap Used (Kg)":190173.91,"SiMn Used (Kg)":2265,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.6,"Kg per Heat":10114,"Total Production in Ton":183.3,"Slag %":3.3,"Yield Loss %":4.7,"Scrap (kg) per Ton":1037.24},
+            {Date:"28-Feb-26","No. Heats":14,"No. Billets":582,"Cutting Length (m)":3.01,"Off Cuts (m)":6,"Total Production (KG)":135352,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":141614.12,"SiMn Used (Kg)":1795,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.4,"Kg per Heat":9668,"Total Production in Ton":135.8,"Slag %":3.4,"Yield Loss %":5.3,"Scrap (kg) per Ton":1042.64},
+            {Date:"2-Mar-26","No. Heats":14,"No. Billets":553,"Cutting Length (m)":3.01,"Off Cuts (m)":12,"Total Production (KG)":129093,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":135292.53,"SiMn Used (Kg)":1730,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.2,"Kg per Heat":9221,"Total Production in Ton":130,"Slag %":3.6,"Yield Loss %":5.1,"Scrap (kg) per Ton":1040.43},
+            {Date:"3-Mar-26","No. Heats":14,"No. Billets":545,"Cutting Length (m)":3.01,"Off Cuts (m)":17.5,"Total Production (KG)":127662,"Slug Wt (Kg)":5120,"Scrap Used (Kg)":134109.82,"SiMn Used (Kg)":1720,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":9119,"Total Production in Ton":129,"Slag %":3.8,"Yield Loss %":5,"Scrap (kg) per Ton":1039.32},
+            {Date:"4-Mar-26","No. Heats":16,"No. Billets":674,"Cutting Length (m)":3.01,"Off Cuts (m)":16.5,"Total Production (KG)":157483,"Slug Wt (Kg)":6280,"Scrap Used (Kg)":165400.63,"SiMn Used (Kg)":1970,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.1,"Kg per Heat":9843,"Total Production in Ton":158.8,"Slag %":3.8,"Yield Loss %":5.1,"Scrap (kg) per Ton":1041.71},
+            {Date:"5-Mar-26","No. Heats":16,"No. Billets":666,"Cutting Length (m)":3.01,"Off Cuts (m)":24.5,"Total Production (KG)":156245,"Slug Wt (Kg)":6160,"Scrap Used (Kg)":164029.05,"SiMn Used (Kg)":1650,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.3,"Kg per Heat":9765,"Total Production in Ton":158.2,"Slag %":3.8,"Yield Loss %":4.5,"Scrap (kg) per Ton":1037.05},
+            {Date:"6-Mar-26","No. Heats":16,"No. Billets":701,"Cutting Length (m)":3.01,"Off Cuts (m)":14,"Total Production (KG)":163549,"Slug Wt (Kg)":6280,"Scrap Used (Kg)":171527.29,"SiMn Used (Kg)":1950,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.3,"Kg per Heat":10222,"Total Production in Ton":164.6,"Slag %":3.7,"Yield Loss %":5.1,"Scrap (kg) per Ton":1041.78},
+            {Date:"7-Mar-26","No. Heats":14,"No. Billets":593,"Cutting Length (m)":3.01,"Off Cuts (m)":13,"Total Production (KG)":138441,"Slug Wt (Kg)":5240,"Scrap Used (Kg)":145117.81,"SiMn Used (Kg)":1765,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.3,"Kg per Heat":9889,"Total Production in Ton":139.5,"Slag %":3.6,"Yield Loss %":5.1,"Scrap (kg) per Ton":1040.56},
+            {Date:"9-Mar-26","No. Heats":16,"No. Billets":669,"Cutting Length (m)":3.01,"Off Cuts (m)":21.5,"Total Production (KG)":157988,"Slug Wt (Kg)":5960,"Scrap Used (Kg)":165587.48,"SiMn Used (Kg)":2025,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.3,"Kg per Heat":9874,"Total Production in Ton":159.7,"Slag %":3.6,"Yield Loss %":4.7,"Scrap (kg) per Ton":1037.02},
+            {Date:"10-Mar-26","No. Heats":14,"No. Billets":565,"Cutting Length (m)":3.06,"Off Cuts (m)":18,"Total Production (KG)":134511,"Slug Wt (Kg)":4840,"Scrap Used (Kg)":140744.51,"SiMn Used (Kg)":1735,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.4,"Kg per Heat":9608,"Total Production in Ton":135.9,"Slag %":3.4,"Yield Loss %":4.6,"Scrap (kg) per Ton":1035.46},
+            {Date:"11-Mar-26","No. Heats":13,"No. Billets":531,"Cutting Length (m)":3.06,"Off Cuts (m)":22,"Total Production (KG)":126808,"Slug Wt (Kg)":4680,"Scrap Used (Kg)":132802.88,"SiMn Used (Kg)":1615,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.3,"Kg per Heat":9754,"Total Production in Ton":128.5,"Slag %":3.5,"Yield Loss %":4.4,"Scrap (kg) per Ton":1033.2},
+            {Date:"12-Mar-26","No. Heats":12,"No. Billets":473,"Cutting Length (m)":3.06,"Off Cuts (m)":11,"Total Production (KG)":112295,"Slug Wt (Kg)":5120,"Scrap Used (Kg)":118589.15,"SiMn Used (Kg)":1553,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.5,"Kg per Heat":9358,"Total Production in Ton":113.2,"Slag %":4.3,"Yield Loss %":5.8,"Scrap (kg) per Ton":1047.99},
+            {Date:"13-Mar-26","No. Heats":12,"No. Billets":408,"Cutting Length (m)":3.06,"Off Cuts (m)":19,"Total Production (KG)":114561,"Slug Wt (Kg)":5240,"Scrap Used (Kg)":120999.01,"SiMn Used (Kg)":1595,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.4,"Kg per Heat":9547,"Total Production in Ton":116.1,"Slag %":4.3,"Yield Loss %":5.3,"Scrap (kg) per Ton":1042.62},
+            {Date:"14-Mar-26","No. Heats":13,"No. Billets":498,"Cutting Length (m)":3.06,"Off Cuts (m)":32,"Total Production (KG)":119803,"Slug Wt (Kg)":5460,"Scrap Used (Kg)":126515.63,"SiMn Used (Kg)":1676,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.5,"Kg per Heat":9216,"Total Production in Ton":122.3,"Slag %":4.3,"Yield Loss %":4.6,"Scrap (kg) per Ton":1034.34},
+            {Date:"16-Mar-26","No. Heats":10,"No. Billets":381,"Cutting Length (m)":2.975,"Off Cuts (m)":15.5,"Total Production (KG)":88471,"Slug Wt (Kg)":5080,"Scrap Used (Kg)":94486.51,"SiMn Used (Kg)":1315,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":92.3,"Kg per Heat":8847,"Total Production in Ton":89.7,"Slag %":5.4,"Yield Loss %":6.4,"Scrap (kg) per Ton":1053.51},
+            {Date:"17-Mar-26","No. Heats":12,"No. Billets":467,"Cutting Length (m)":2.975,"Off Cuts (m)":28.5,"Total Production (KG)":109173,"Slug Wt (Kg)":5160,"Scrap Used (Kg)":115476.33,"SiMn Used (Kg)":1555,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.3,"Kg per Heat":9098,"Total Production in Ton":111.4,"Slag %":4.5,"Yield Loss %":4.8,"Scrap (kg) per Ton":1036.5},
+            {Date:"18-Mar-26","No. Heats":10,"No. Billets":417,"Cutting Length (m)":3.01,"Off Cuts (m)":14,"Total Production (KG)":97726,"Slug Wt (Kg)":4020,"Scrap Used (Kg)":102763.46,"SiMn Used (Kg)":1315,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.9,"Kg per Heat":9773,"Total Production in Ton":98.8,"Slag %":3.9,"Yield Loss %":5,"Scrap (kg) per Ton":1039.85},
+            {Date:"19-Mar-26","No. Heats":12,"No. Billets":505,"Cutting Length (m)":3.01,"Off Cuts (m)":13,"Total Production (KG)":118045,"Slug Wt (Kg)":5120,"Scrap Used (Kg)":124396.65,"SiMn Used (Kg)":1525,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":93.7,"Kg per Heat":9837,"Total Production in Ton":119.1,"Slag %":4.1,"Yield Loss %":5.4,"Scrap (kg) per Ton":1044.77},
+            {Date:"21-Mar-26","No. Heats":18,"No. Billets":733,"Cutting Length (m)":3.01,"Off Cuts (m)":20.5,"Total Production (KG)":171466,"Slug Wt (Kg)":6180,"Scrap Used (Kg)":179422.46,"SiMn Used (Kg)":2230,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.4,"Kg per Heat":9526,"Total Production in Ton":173.1,"Slag %":3.4,"Yield Loss %":4.7,"Scrap (kg) per Ton":1036.67},
+            {Date:"23-Mar-26","No. Heats":16,"No. Billets":644,"Cutting Length (m)":3.01,"Off Cuts (m)":24.5,"Total Production (KG)":151146,"Slug Wt (Kg)":5280,"Scrap Used (Kg)":157990.26,"SiMn Used (Kg)":1975,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.5,"Kg per Heat":9447,"Total Production in Ton":153.1,"Slag %":3.3,"Yield Loss %":4.3,"Scrap (kg) per Ton":1032.15},
+            {Date:"24-Mar-26","No. Heats":12,"No. Billets":516,"Cutting Length (m)":3.01,"Off Cuts (m)":12.5,"Total Production (KG)":120556,"Slug Wt (Kg)":4860,"Scrap Used (Kg)":126670.16,"SiMn Used (Kg)":1525,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":10046,"Total Production in Ton":121.5,"Slag %":3.8,"Yield Loss %":5.2,"Scrap (kg) per Ton":1042.23},
+            {Date:"25-Mar-26","No. Heats":15,"No. Billets":631,"Cutting Length (m)":3.03,"Off Cuts (m)":16.5,"Total Production (KG)":148232,"Slug Wt (Kg)":5240,"Scrap Used (Kg)":155006.72,"SiMn Used (Kg)":1855,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.5,"Kg per Heat":9882,"Total Production in Ton":149.5,"Slag %":3.4,"Yield Loss %":4.7,"Scrap (kg) per Ton":1036.65},
+            {Date:"26-Mar-26","No. Heats":16,"No. Billets":677,"Cutting Length (m)":3.03,"Off Cuts (m)":19.5,"Total Production (KG)":159453,"Slug Wt (Kg)":5280,"Scrap Used (Kg)":166380.33,"SiMn Used (Kg)":1965,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.7,"Kg per Heat":9966,"Total Production in Ton":161,"Slag %":3.2,"Yield Loss %":4.4,"Scrap (kg) per Ton":1033.52},
+            {Date:"27-Mar-26","No. Heats":14,"No. Billets":570,"Cutting Length (m)":3.03,"Off Cuts (m)":20.5,"Total Production (KG)":134565,"Slug Wt (Kg)":4840,"Scrap Used (Kg)":140799.05,"SiMn Used (Kg)":1715,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94.4,"Kg per Heat":9612,"Total Production in Ton":136.2,"Slag %":3.4,"Yield Loss %":4.4,"Scrap (kg) per Ton":1033.96},
+            {Date:"28-Mar-26","No. Heats":11,"No. Billets":458,"Cutting Length (m)":3.03,"Off Cuts (m)":17,"Total Production (KG)":108165,"Slug Wt (Kg)":4260,"Scrap Used (Kg)":113549.25,"SiMn Used (Kg)":1465,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":94,"Kg per Heat":9833,"Total Production in Ton":109.5,"Slag %":3.8,"Yield Loss %":4.8,"Scrap (kg) per Ton":1036.98},
+            {Date:"30-Mar-26","No. Heats":16,"No. Billets":666,"Cutting Length (m)":3.08,"Off Cuts (m)":14.5,"Total Production (KG)":159065,"Slug Wt (Kg)":4800,"Scrap Used (Kg)":165503.65,"SiMn Used (Kg)":1955,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":95,"Kg per Heat":9942,"Total Production in Ton":160.2,"Slag %":2.9,"Yield Loss %":4.3,"Scrap (kg) per Ton":1033.09},
+            {Date:"31-Mar-26","No. Heats":18,"No. Billets":734,"Cutting Length (m)":3.08,"Off Cuts (m)":20,"Total Production (KG)":175615,"Slug Wt (Kg)":5240,"Scrap Used (Kg)":182663.55,"SiMn Used (Kg)":2200,"FeSi Used (Kg)":0,"Al Used (Kg)":0,"% Total Yeild on Input":95,"Kg per Heat":9756,"Total Production in Ton":177.2,"Slag %":2.9,"Yield Loss %":4.2,"Scrap (kg) per Ton":1030.92}
+        ];
+
+        function parseDate(dateStr) {
+            const parts = dateStr.split('-');
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const month = months.indexOf(parts[1]);
+            let year = parseInt(parts[2]);
+            // Handle 2-digit years: 25 = 2025, 26 = 2026
+            if (year < 100) {
+                year += 2000;
+            }
+            const day = parseInt(parts[0]);
+            return new Date(year, month, day);
+        }
+
+        // Function to fetch CSV from SharePoint
+        async function fetchCSVFromSharePoint() {
+            if (!SHAREPOINT_CSV_URL) {
+                console.log('SharePoint CSV URL not configured, using embedded data');
+                return embeddedData;
+            }
+
+            try {
+                const response = await fetch(SHAREPOINT_CSV_URL);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const csvText = await response.text();
+                return parseCSV(csvText);
+            } catch (error) {
+                console.error('Error fetching CSV from SharePoint:', error);
+                if (USE_EMBEDDED_DATA_AS_FALLBACK) {
+                    console.log('Using embedded data as fallback');
+                    return embeddedData;
+                }
+                throw error;
+            }
+        }
+
+        // Function to parse CSV text to JSON
+        function parseCSV(csvText) {
+            const lines = csvText.split('\n');
+            const headers = lines[0].split(',').map(h => h.trim());
+            const data = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                if (!lines[i].trim()) continue;
+                const values = lines[i].split(',');
+                const row = {};
+                headers.forEach((header, index) => {
+                    let value = values[index] ? values[index].trim() : '';
+                    // Parse numeric values
+                    if (!isNaN(value) && value !== '') {
+                        if (value.includes('.')) {
+                            value = parseFloat(value);
+                        } else {
+                            value = parseInt(value);
+                        }
+                    }
+                    row[header] = value;
+                });
+                data.push(row);
+            }
+
+            return data;
+        }
+
+        // Helper function to aggregate data by month
+        function aggregateByMonth(data, valueField) {
+            const monthlyData = {};
+            data.forEach(row => {
+                const date = parseDate(row.Date);
+                const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+                if (!monthlyData[monthKey]) {
+                    monthlyData[monthKey] = { total: 0, count: 0 };
+                }
+                monthlyData[monthKey].total += row[valueField];
+                monthlyData[monthKey].count++;
+            });
+
+            const sortedMonths = Object.keys(monthlyData).sort();
+            return {
+                labels: sortedMonths,
+                values: sortedMonths.map(month => monthlyData[month].total)
+            };
+        }
+
+        // Chart-specific filtering
+        let chartFilters = {};
+
+        function applyChartFilter(chartId) {
+            const dateFrom = document.getElementById(`${chartId}-date-from`).value;
+            const dateTo = document.getElementById(`${chartId}-date-to`).value;
+
+            chartFilters[chartId] = { dateFrom, dateTo };
+
+            let filtered = [...dashboardData];
+
+            if (dateFrom && dateTo) {
+                const fromDate = new Date(dateFrom);
+                const toDate = new Date(dateTo);
+                filtered = filtered.filter(row => {
+                    const date = parseDate(row.Date);
+                    return date >= fromDate && date <= toDate;
+                });
+            }
+
+            // Re-render the specific chart based on chart ID
+            const canvas = document.getElementById(`${chartId}-chart`);
+            if (canvas) {
+                // Get chart configuration and re-render
+                const chartInstance = charts[chartId];
+                if (chartInstance) {
+                    chartInstance.destroy();
+                }
+                // Re-create the chart with filtered data
+                recreateChart(chartId, filtered);
+            }
+        }
+
+        function resetChartFilter(chartId) {
+            const dateFromInput = document.getElementById(`${chartId}-date-from`);
+            const dateToInput = document.getElementById(`${chartId}-date-to`);
+            if (dateFromInput && dateToInput) {
+                dateFromInput.value = '';
+                dateToInput.value = '';
+            }
+            delete chartFilters[chartId];
+            applyChartFilter(chartId);
+        }
+
+        function recreateChart(chartId, data) {
+            // Map chart IDs to their creation functions
+            switch(chartId) {
+                case 'production-trend':
+                    createChart('production-trend-chart', 'line', data.map(d => d.Date), data.map(d => d['Total Production in Ton']), 'Production (Tons)', '#3b82f6');
+                    break;
+                case 'monthly-production':
+                    const monthlyProduction = aggregateByMonth(data, 'Total Production in Ton');
+                    createChart('monthly-production-chart', 'bar', monthlyProduction.labels, monthlyProduction.values, 'Production (Tons)', '#3b82f6');
+                    break;
+                case 'billets-heats':
+                    createMixedChart('billets-heats-chart', data.map(d => d.Date), data.map(d => d['No. Billets']), data.map(d => d['No. Heats']), 'Billets', 'Heats');
+                    break;
+                case 'scrap':
+                    createChart('scrap-chart', 'bar', data.map(d => d.Date), data.map(d => d['Scrap Used (Kg)']), 'Scrap Used (Kg)', '#10b981');
+                    break;
+                case 'scrap-per-ton':
+                    createChart('scrap-per-ton-chart', 'line', data.map(d => d.Date), data.map(d => d['Scrap (kg) per Ton']), 'Scrap per Ton', '#3b82f6');
+                    break;
+                case 'yield-trend':
+                    createChart('yield-trend-chart', 'line', data.map(d => d.Date), data.map(d => d['% Total Yeild on Input']), 'Yield %', '#22c55e');
+                    break;
+                case 'billet-yield':
+                    createChart('billet-yield-chart', 'bar', data.map(d => d.Date), data.map(d => d['Total Production (KG)'] / d['No. Billets']), 'Yield per Billet (kg)', '#f59e0b');
+                    break;
+                case 'slag-yield':
+                    createMixedChart('slag-yield-chart', data.map(d => d.Date), data.map(d => d['Slag %']), data.map(d => d['Yield Loss %']), 'Slag %', 'Yield Loss %');
+                    break;
+                case 'material-pie':
+                    const totalSiMn = data.reduce((sum, row) => sum + row['SiMn Used (Kg)'], 0);
+                    const totalFeSi = data.reduce((sum, row) => sum + row['FeSi Used (Kg)'], 0);
+                    const totalAl = data.reduce((sum, row) => sum + row['Al Used (Kg)'], 0);
+                    createPieChart('material-pie-chart', ['SiMn', 'FeSi', 'Al'], [totalSiMn, totalFeSi, totalAl], ['#3b82f6', '#10b981', '#f59e0b']);
+                    break;
+                case 'additives':
+                    createMultiLineChart('additives-chart', data.map(d => d.Date), [
+                        { label: 'SiMn', data: data.map(d => d['SiMn Used (Kg)']), color: '#3b82f6' },
+                        { label: 'FeSi', data: data.map(d => d['FeSi Used (Kg)']), color: '#10b981' },
+                        { label: 'Al', data: data.map(d => d['Al Used (Kg)']), color: '#f59e0b' }
+                    ]);
+                    break;
+                case 'heats':
+                    createChart('heats-chart', 'bar', data.map(d => d.Date), data.map(d => d['No. Heats']), 'Number of Heats', '#3b82f6');
+                    break;
+                case 'kg-per-heat':
+                    createChart('kg-per-heat-chart', 'line', data.map(d => d.Date), data.map(d => d['Kg per Heat']), 'Avg Kg per Heat', '#f59e0b');
+                    break;
+                case 'heats-kg':
+                    createMixedChart('heats-kg-chart', data.map(d => d.Date), data.map(d => d['No. Heats']), data.map(d => d['Kg per Heat']), 'Number of Heats', 'Avg Kg per Heat');
+                    break;
+                case 'production-heats':
+                    createMixedChart('production-heats-chart', data.map(d => d.Date), data.map(d => d['Total Production in Ton']), data.map(d => d['No. Heats']), 'Production (Ton)', 'Heats');
+                    break;
+            }
+        }
+
+        function initializeChartFilters() {
+            const dates = dashboardData.map(d => parseDate(d.Date));
+            const minDate = new Date(Math.min(...dates));
+            const maxDate = new Date(Math.max(...dates));
+
+            const chartIds = ['production-trend', 'monthly-production', 'billets-heats', 'scrap', 'scrap-per-ton', 'yield-trend', 'billet-yield', 'slag-yield', 'material-pie', 'additives', 'heats', 'kg-per-heat', 'heats-kg', 'production-heats'];
+            chartIds.forEach(chartId => {
+                const dateFromInput = document.getElementById(`${chartId}-date-from`);
+                const dateToInput = document.getElementById(`${chartId}-date-to`);
+                if (dateFromInput && dateToInput) {
+                    dateFromInput.value = minDate.toISOString().split('T')[0];
+                    dateToInput.value = maxDate.toISOString().split('T')[0];
+                }
+            });
+
+        }
+
+        // Analytical Reporting Functions
+        function generateAnalyticalReport() {
+            const reportPeriod = document.getElementById('report-period').value;
+            const comparePeriod = document.getElementById('compare-period').value;
+            
+            // Get alert thresholds
+            const yieldThreshold = parseFloat(document.getElementById('yield-threshold').value) || 90;
+            const scrapThreshold = parseFloat(document.getElementById('scrap-threshold').value) || 1100;
+            const kgHeatThreshold = parseFloat(document.getElementById('kg-heat-threshold').value) || 9000;
+            
+            // Get data based on report period
+            let reportData = getReportData(reportPeriod);
+            
+            if (reportData.length === 0) {
+                document.getElementById('analytical-report-summary').innerHTML = '<p>No data available for this period.</p>';
+                document.getElementById('analytical-report-details').innerHTML = '';
+                document.getElementById('executive-summary').innerHTML = '';
+                document.getElementById('report-charts').innerHTML = '';
+                return;
+            }
+            
+            // Get comparison data if selected
+            let compareData = null;
+            if (comparePeriod !== 'none') {
+                compareData = getComparisonData(reportPeriod, comparePeriod);
+            }
+            
+            // Generate insights with thresholds
+            const insights = analyzePerformance(reportData, reportPeriod, yieldThreshold, scrapThreshold, kgHeatThreshold);
+            
+            // Calculate efficiency score
+            const efficiencyScore = calculateEfficiencyScore(insights.summary);
+            
+            // Calculate financial impact
+            const financialImpact = calculateFinancialImpact(reportData, insights);
+            
+            // Calculate trends
+            const trends = calculateTrends(reportData, compareData);
+            
+            // Display executive summary
+            displayExecutiveSummary(insights, efficiencyScore, financialImpact, trends);
+            
+            // Display summary
+            displayReportSummary(reportData, reportPeriod, insights, trends);
+            
+            // Display charts
+            displayReportCharts(reportData, trends);
+            
+            // Display detailed insights
+            displayReportDetails(insights, financialImpact);
+        }
+        
+        function getComparisonData(currentPeriod, compareType) {
+            const dates = dashboardData.map(d => parseDate(d.Date));
+            const maxDate = new Date(Math.max(...dates));
+            
+            let filtered = [...dashboardData];
+            
+            if (compareType === 'previous') {
+                // Get previous period data
+                const currentData = getReportData(currentPeriod);
+                const startDate = parseDate(currentData[0].Date);
+                const endDate = parseDate(currentData[currentData.length - 1].Date);
+                
+                const periodLength = endDate - startDate;
+                const prevEndDate = new Date(startDate);
+                prevEndDate.setDate(prevEndDate.getDate() - 1);
+                const prevStartDate = new Date(prevEndDate);
+                prevStartDate.setDate(prevStartDate.getDate() - periodLength);
+                
+                filtered = filtered.filter(row => {
+                    const date = parseDate(row.Date);
+                    return date >= prevStartDate && date <= prevEndDate;
+                });
+            } else if (compareType === 'same-last-year') {
+                // Get same period from last year
+                const currentData = getReportData(currentPeriod);
+                const startDate = parseDate(currentData[0].Date);
+                const endDate = parseDate(currentData[currentData.length - 1].Date);
+                
+                const prevYearStart = new Date(startDate);
+                prevYearStart.setFullYear(startDate.getFullYear() - 1);
+                const prevYearEnd = new Date(endDate);
+                prevYearEnd.setFullYear(endDate.getFullYear() - 1);
+                
+                filtered = filtered.filter(row => {
+                    const date = parseDate(row.Date);
+                    return date >= prevYearStart && date <= prevYearEnd;
+                });
+            }
+            
+            return filtered.length > 0 ? filtered : null;
+        }
+        
+        function analyzePerformance(data, period, yieldThreshold, scrapThreshold, kgHeatThreshold) {
+            const insights = {
+                summary: {},
+                bestPerformance: null,
+                worstPerformance: null,
+                resourceMisuse: [],
+                recommendations: []
+            };
+            
+            // Calculate summary statistics
+            const totalProduction = data.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+            const avgYield = data.reduce((sum, row) => sum + row['% Total Yeild on Input'], 0) / data.length;
+            const avgScrapPerTon = data.reduce((sum, row) => sum + row['Scrap (kg) per Ton'], 0) / data.length;
+            const avgKgPerHeat = data.reduce((sum, row) => sum + row['Kg per Heat'], 0) / data.length;
+            const totalHeats = data.reduce((sum, row) => sum + row['No. Heats'], 0);
+            
+            insights.summary = {
+                totalProduction: totalProduction.toFixed(1),
+                avgYield: avgYield.toFixed(1),
+                avgScrapPerTon: avgScrapPerTon.toFixed(0),
+                avgKgPerHeat: avgKgPerHeat.toFixed(0),
+                totalDays: data.length,
+                totalHeats: totalHeats
+            };
+            
+            // Find best and worst performing periods
+            const sortedByProduction = [...data].sort((a, b) => b['Total Production in Ton'] - a['Total Production in Ton']);
+            
+            // Only show best/worst if there are multiple data points
+            if (data.length > 1) {
+                insights.bestPerformance = sortedByProduction[0];
+                insights.worstPerformance = sortedByProduction[sortedByProduction.length - 1];
+            } else {
+                // For single data point (daily report), find best/worst from full dataset
+                const allDataSorted = [...dashboardData].sort((a, b) => b['Total Production in Ton'] - a['Total Production in Ton']);
+                insights.bestPerformance = allDataSorted[0];
+                insights.worstPerformance = allDataSorted[allDataSorted.length - 1];
+            }
+            
+            // Detect resource misuse with custom thresholds
+            data.forEach(row => {
+                if (row['Scrap (kg) per Ton'] > scrapThreshold) {
+                    insights.resourceMisuse.push({
+                        date: row.Date,
+                        type: 'High Scrap Usage',
+                        value: row['Scrap (kg) per Ton'].toFixed(0),
+                        reason: `Scrap usage exceeds ${scrapThreshold} kg/ton threshold`,
+                        severity: 'warning'
+                    });
+                }
+                
+                if (row['% Total Yeild on Input'] < yieldThreshold) {
+                    insights.resourceMisuse.push({
+                        date: row.Date,
+                        type: 'Low Yield',
+                        value: row['% Total Yeild on Input'].toFixed(1),
+                        reason: `Yield below ${yieldThreshold}% indicates process inefficiency`,
+                        severity: 'danger'
+                    });
+                }
+                
+                if (row['Kg per Heat'] < kgHeatThreshold) {
+                    insights.resourceMisuse.push({
+                        date: row.Date,
+                        type: 'Low Kg per Heat',
+                        value: row['Kg per Heat'].toFixed(0),
+                        reason: `Kg per heat below ${kgHeatThreshold} indicates suboptimal furnace operation`,
+                        severity: 'warning'
+                    });
+                }
+            });
+            
+            // Generate recommendations with priority levels
+            if (avgYield < yieldThreshold) {
+                insights.recommendations.push({
+                    title: 'Improve Yield Efficiency',
+                    description: `Average yield of ${avgYield.toFixed(1)}% is below target of ${yieldThreshold}%. Review cutting length, off-cuts, and furnace temperature control to improve yield.`,
+                    priority: 'High',
+                    impact: 'Potential 2-3% yield improvement',
+                    timeframe: '1-2 months'
+                });
+            }
+            
+            if (avgScrapPerTon > scrapThreshold) {
+                insights.recommendations.push({
+                    title: 'Reduce Scrap Usage',
+                    description: `Average scrap usage of ${avgScrapPerTon.toFixed(0)} kg/ton is above optimal threshold of ${scrapThreshold} kg/ton. Review material quality and process parameters to reduce scrap.`,
+                    priority: 'High',
+                    impact: 'Potential 5-8% cost reduction',
+                    timeframe: '1-3 months'
+                });
+            }
+            
+            if (avgKgPerHeat < kgHeatThreshold) {
+                insights.recommendations.push({
+                    title: 'Optimize Furnace Operation',
+                    description: `Average kg per heat of ${avgKgPerHeat.toFixed(0)} kg is below target of ${kgHeatThreshold} kg. Review furnace charging and melting practices.`,
+                    priority: 'Medium',
+                    impact: 'Potential 3-5% efficiency improvement',
+                    timeframe: '2-4 weeks'
+                });
+            }
+            
+            if (insights.resourceMisuse.length > 0) {
+                insights.recommendations.push({
+                    title: 'Address Resource Misuse',
+                    description: `${insights.resourceMisuse.length} instances of resource misuse detected. Review operational procedures and training to prevent recurrence.`,
+                    priority: 'High',
+                    impact: 'Prevent ongoing waste',
+                    timeframe: 'Immediate'
+                });
+            }
+            
+            // Add positive insights
+            if (avgYield >= 93) {
+                insights.recommendations.push({
+                    title: 'Excellent Yield Performance',
+                    description: `Average yield of ${avgYield.toFixed(1)}% is excellent. Maintain current operational standards.`,
+                    priority: 'Low',
+                    impact: 'Maintain performance',
+                    timeframe: 'Ongoing',
+                    type: 'success'
+                });
+            }
+            
+            if (avgScrapPerTon <= 1050) {
+                insights.recommendations.push({
+                    title: 'Good Scrap Management',
+                    description: `Average scrap usage of ${avgScrapPerTon.toFixed(0)} kg/ton is within acceptable range.`,
+                    priority: 'Low',
+                    impact: 'Maintain performance',
+                    timeframe: 'Ongoing',
+                    type: 'success'
+                });
+            }
+            
+            return insights;
+        }
+        
+        function calculateEfficiencyScore(summary) {
+            // Calculate overall efficiency score (0-100)
+            const yieldScore = Math.min(100, Math.max(0, (parseFloat(summary.avgYield) / 95) * 100));
+            const scrapScore = Math.min(100, Math.max(0, (1100 / parseFloat(summary.avgScrapPerTon)) * 100));
+            const kgHeatScore = Math.min(100, Math.max(0, (parseFloat(summary.avgKgPerHeat) / 9500) * 100));
+            
+            const overallScore = (yieldScore * 0.4) + (scrapScore * 0.3) + (kgHeatScore * 0.3);
+            
+            return {
+                overall: overallScore.toFixed(0),
+                yield: yieldScore.toFixed(0),
+                scrap: scrapScore.toFixed(0),
+                kgHeat: kgHeatScore.toFixed(0),
+                rating: overallScore >= 90 ? 'Excellent' : overallScore >= 75 ? 'Good' : overallScore >= 60 ? 'Fair' : 'Poor'
+            };
+        }
+        
+        function calculateFinancialImpact(data, insights) {
+            // Get user-provided cost values from input fields
+            const scrapCostPerKg = parseFloat(document.getElementById('scrap-cost').value) || 50;
+            const productionRevenuePerTon = parseFloat(document.getElementById('production-revenue').value) || 50000;
+            
+            const totalScrapCost = data.reduce((sum, row) => sum + (row['Scrap Used (Kg)'] * scrapCostPerKg), 0);
+            const potentialScrapSavings = insights.resourceMisuse
+                .filter(m => m.type === 'High Scrap Usage')
+                .reduce((sum, m) => sum + (parseFloat(m.value) - 1050) * scrapCostPerKg * 10, 0);
+            
+            const yieldLossCost = data.reduce((sum, row) => {
+                if (row['% Total Yeild on Input'] < 92) {
+                    const lostProduction = row['Total Production in Ton'] * ((92 - row['% Total Yeild on Input']) / 100);
+                    return sum + (lostProduction * productionRevenuePerTon);
+                }
+                return sum;
+            }, 0);
+            
+            return {
+                totalScrapCost: totalScrapCost.toFixed(0),
+                potentialSavings: potentialScrapSavings.toFixed(0),
+                yieldLossCost: yieldLossCost.toFixed(0),
+                totalImpact: (potentialScrapSavings + yieldLossCost).toFixed(0)
+            };
+        }
+        
+        function calculateTrends(currentData, compareData) {
+            const trends = {};
+            
+            if (compareData && compareData.length > 0) {
+                const currentProduction = currentData.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+                const compareProduction = compareData.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+                const productionChange = ((currentProduction - compareProduction) / compareProduction * 100).toFixed(1);
+                
+                const currentYield = currentData.reduce((sum, row) => sum + row['% Total Yeild on Input'], 0) / currentData.length;
+                const compareYield = compareData.reduce((sum, row) => sum + row['% Total Yeild on Input'], 0) / compareData.length;
+                const yieldChange = ((currentYield - compareYield) / compareYield * 100).toFixed(1);
+                
+                const currentScrap = currentData.reduce((sum, row) => sum + row['Scrap (kg) per Ton'], 0) / currentData.length;
+                const compareScrap = compareData.reduce((sum, row) => sum + row['Scrap (kg) per Ton'], 0) / compareData.length;
+                const scrapChange = ((currentScrap - compareScrap) / compareScrap * 100).toFixed(1);
+                
+                trends = {
+                    production: productionChange,
+                    yield: yieldChange,
+                    scrap: scrapChange
+                };
+            }
+            
+            return trends;
+        }
+        
+        function displayExecutiveSummary(insights, efficiencyScore, financialImpact, trends) {
+            const ratingClass = efficiencyScore.rating.toLowerCase();
+            
+            let trendHtml = '';
+            if (trends.production !== undefined) {
+                const productionArrow = parseFloat(trends.production) >= 0 ? '↑' : '↓';
+                const yieldArrow = parseFloat(trends.yield) >= 0 ? '↑' : '↓';
+                const scrapArrow = parseFloat(trends.scrap) >= 0 ? '↑' : '↓';
+                
+                trendHtml = `
+                    <div class="insight-item">
+                        <div class="title">Trend Analysis</div>
+                        <div class="description">
+                            Production: ${trends.production}% ${productionArrow} | 
+                            Yield: ${trends.yield}% ${yieldArrow} | 
+                            Scrap: ${trends.scrap}% ${scrapArrow}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            document.getElementById('executive-summary').innerHTML = `
+                <h3>Executive Summary</h3>
+                <div class="scorecard">
+                    <div class="score-card">
+                        <div class="rating ${ratingClass}">${efficiencyScore.overall}</div>
+                        <div class="label">Overall Efficiency Score</div>
+                    </div>
+                    <div class="score-card">
+                        <div class="rating ${efficiencyScore.yield >= 90 ? 'excellent' : efficiencyScore.yield >= 75 ? 'good' : 'fair'}">${efficiencyScore.yield}</div>
+                        <div class="label">Yield Score</div>
+                    </div>
+                    <div class="score-card">
+                        <div class="rating ${efficiencyScore.scrap >= 90 ? 'excellent' : efficiencyScore.scrap >= 75 ? 'good' : 'fair'}">${efficiencyScore.scrap}</div>
+                        <div class="label">Scrap Score</div>
+                    </div>
+                    <div class="score-card">
+                        <div class="rating ${efficiencyScore.kgHeat >= 90 ? 'excellent' : efficiencyScore.kgHeat >= 75 ? 'good' : 'fair'}">${efficiencyScore.kgHeat}</div>
+                        <div class="label">Kg/Heat Score</div>
+                    </div>
+                </div>
+                ${trendHtml}
+                <div class="financial-impact">
+                    <div class="title">Financial Impact Analysis</div>
+                    <div class="description">
+                        Total Scrap Cost: KES ${Number(financialImpact.totalScrapCost).toLocaleString()} | 
+                        Potential Savings: KES ${Number(financialImpact.potentialSavings).toLocaleString()} | 
+                        Revenue Lost (Low Yield): KES ${Number(financialImpact.yieldLossCost).toLocaleString()}
+                    </div>
+                    <div class="value">Total Improvement Opportunity: KES ${Number(financialImpact.totalImpact).toLocaleString()}</div>
+                </div>
+            `;
+        }
+        
+        function displayReportSummary(data, period, insights, trends) {
+            const periodLabels = {
+                daily: 'Daily',
+                weekly: 'Weekly',
+                monthly: 'Monthly',
+                quarterly: 'Quarterly',
+                yearly: 'Yearly'
+            };
+            
+            let trendIndicators = '';
+            if (trends.production !== undefined) {
+                const prodColor = parseFloat(trends.production) >= 0 ? '#10b981' : '#ef4444';
+                const yieldColor = parseFloat(trends.yield) >= 0 ? '#10b981' : '#ef4444';
+                const scrapColor = parseFloat(trends.scrap) <= 0 ? '#10b981' : '#ef4444';
+                
+                trendIndicators = `
+                    <div class="summary-item">
+                        <div class="label">Production Trend</div>
+                        <div class="value" style="color: ${prodColor}">${trends.production}%</div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Yield Trend</div>
+                        <div class="value" style="color: ${yieldColor}">${trends.yield}%</div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Scrap Trend</div>
+                        <div class="value" style="color: ${scrapColor}">${trends.scrap}%</div>
+                    </div>
+                `;
+            }
+            
+            document.getElementById('analytical-report-summary').innerHTML = `
+                <h3>${periodLabels[period]} Performance Report</h3>
+                <div class="summary-grid">
+                    <div class="summary-item">
+                        <div class="label">Total Production</div>
+                        <div class="value">${insights.summary.totalProduction}<span class="unit">Tons</span></div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Avg Yield</div>
+                        <div class="value">${insights.summary.avgYield}<span class="unit">%</span></div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Avg Scrap/Ton</div>
+                        <div class="value">${insights.summary.avgScrapPerTon}<span class="unit">kg</span></div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Avg Kg/Heat</div>
+                        <div class="value">${insights.summary.avgKgPerHeat}<span class="unit">Kg</span></div>
+                    </div>
+                    ${trendIndicators}
+                </div>
+            `;
+        }
+        
+        function displayReportCharts(data, trends) {
+            // Create trend chart
+            const dates = data.map(d => d.Date);
+            const production = data.map(d => d['Total Production in Ton']);
+            const yield = data.map(d => d['% Total Yeild on Input']);
+            
+            document.getElementById('report-charts').innerHTML = `
+                <h4>Performance Trends</h4>
+                <div class="chart-container">
+                    <canvas id="report-trend-chart"></canvas>
+                </div>
+                <h4>Efficiency Metrics</h4>
+                <div class="chart-container">
+                    <canvas id="report-efficiency-chart"></canvas>
+                </div>
+            `;
+            
+            // Create charts
+            createChart('report-trend-chart', 'line', dates, production, 'Production (Tons)', '#3b82f6');
+            createChart('report-efficiency-chart', 'line', dates, yield, 'Yield %', '#10b981');
+        }
+        
+        function displayReportDetails(insights, financialImpact) {
+            let detailsHtml = '';
+            
+            // Best Performance
+            if (insights.bestPerformance) {
+                detailsHtml += `
+                    <h4>Best Performance</h4>
+                    <div class="insight-item success">
+                        <div class="title">${insights.bestPerformance.Date} - ${insights.bestPerformance['Total Production in Ton'].toFixed(1)} Tons</div>
+                        <div class="description">
+                            Yield: ${insights.bestPerformance['% Total Yeild on Input'].toFixed(1)}%, 
+                            Scrap: ${insights.bestPerformance['Scrap (kg) per Ton'].toFixed(0)} kg/ton,
+                            Kg/Heat: ${insights.bestPerformance['Kg per Heat'].toFixed(0)} kg
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // Worst Performance
+            if (insights.worstPerformance) {
+                detailsHtml += `
+                    <h4>Worst Performance</h4>
+                    <div class="insight-item danger">
+                        <div class="title">${insights.worstPerformance.Date} - ${insights.worstPerformance['Total Production in Ton'].toFixed(1)} Tons</div>
+                        <div class="description">
+                            Yield: ${insights.worstPerformance['% Total Yeild on Input'].toFixed(1)}%, 
+                            Scrap: ${insights.worstPerformance['Scrap (kg) per Ton'].toFixed(0)} kg/ton,
+                            Kg/Heat: ${insights.worstPerformance['Kg per Heat'].toFixed(0)} kg
+                            ${insights.worstPerformance['% Total Yeild on Input'] < 92 ? ' - Below target yield' : ''}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // Resource Misuse
+            if (insights.resourceMisuse.length > 0) {
+                detailsHtml += `<h4>Resource Misuse Detected (${insights.resourceMisuse.length} instances)</h4>`;
+                insights.resourceMisuse.slice(0, 5).forEach(misuse => {
+                    detailsHtml += `
+                        <div class="insight-item ${misuse.severity}">
+                            <div class="title">${misuse.date} - ${misuse.type}</div>
+                            <div class="description">${misuse.reason}: ${misuse.value}</div>
+                        </div>
+                    `;
+                });
+                if (insights.resourceMisuse.length > 5) {
+                    detailsHtml += `<p style="color: #94a3b8; font-size: 0.875rem;">... and ${insights.resourceMisuse.length - 5} more instances</p>`;
+                }
+            }
+            
+            // Prioritized Action Plan
+            if (insights.recommendations.length > 0) {
+                detailsHtml += `<h4>Prioritized Action Plan</h4>`;
+                const sortedRecommendations = insights.recommendations.sort((a, b) => {
+                    const priorityOrder = { 'High': 0, 'Medium': 1, 'Low': 2 };
+                    return priorityOrder[a.priority] - priorityOrder[b.priority];
+                });
+                
+                sortedRecommendations.forEach((rec, index) => {
+                    const priorityColor = rec.priority === 'High' ? '#ef4444' : rec.priority === 'Medium' ? '#f59e0b' : '#10b981';
+                    const severityClass = rec.type === 'success' ? 'success' : '';
+                    detailsHtml += `
+                        <div class="insight-item ${severityClass}">
+                            <div class="title">${index + 1}. ${rec.title} <span style="color: ${priorityColor}; font-size: 0.875rem;">[${rec.priority}]</span></div>
+                            <div class="description">${rec.description}</div>
+                            <div class="description" style="font-size: 0.75rem; color: #94a3b8;">
+                                Impact: ${rec.impact} | Timeframe: ${rec.timeframe}
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('analytical-report-details').innerHTML = detailsHtml;
+        }
+        
+        function exportReportAsExcel() {
+            const reportPeriod = document.getElementById('report-period').value;
+            const reportData = getReportData(reportPeriod);
+            
+            if (reportData.length === 0) {
+                alert('No data available for this period');
+                return;
+            }
+            
+            const headers = ['Date', 'No. Heats', 'No. Billets', 'Production (Ton)', 'Yield %', 'Kg/Heat', 'Scrap Used (Kg)', 'SiMn (Kg)', 'FeSi (Kg)', 'Al (Kg)', 'Scrap (kg) per Ton', 'Yield Loss %'];
+            const csvContent = [
+                headers.join(','),
+                ...reportData.map(row => [
+                    row.Date,
+                    row['No. Heats'],
+                    row['No. Billets'],
+                    row['Total Production in Ton'].toFixed(1),
+                    row['% Total Yeild on Input'].toFixed(1),
+                    row['Kg per Heat'].toFixed(0),
+                    row['Scrap Used (Kg)'].toFixed(0),
+                    row['SiMn Used (Kg)'],
+                    row['FeSi Used (Kg)'],
+                    row['Al Used (Kg)'],
+                    row['Scrap (kg) per Ton'].toFixed(0),
+                    row['Yield Loss %'].toFixed(1)
+                ].join(','))
+            ].join('\n');
+            
+            const blob = new Blob([csvContent], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `production_report_${reportPeriod}_${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+            window.URL.revokeObjectURL(url);
+        }
+        
+        function getReportData(period) {
+            const dates = dashboardData.map(d => parseDate(d.Date));
+            const maxDate = new Date(Math.max(...dates));
+            const minDate = new Date(Math.min(...dates));
+            
+            // Use reference date if provided, otherwise use max date from dataset
+            const referenceDateInput = document.getElementById('report-reference-date').value;
+            const referenceDate = referenceDateInput ? new Date(referenceDateInput) : maxDate;
+            
+            let filtered = [...dashboardData];
+            
+            if (period === 'daily') {
+                // Get the reference date's data, or most recent data point if no reference date
+                if (referenceDateInput) {
+                    const refDate = new Date(referenceDateInput);
+                    filtered = filtered.filter(row => {
+                        const date = parseDate(row.Date);
+                        return date.getFullYear() === refDate.getFullYear() &&
+                               date.getMonth() === refDate.getMonth() &&
+                               date.getDate() === refDate.getDate();
+                    });
+                } else {
+                    // Get the most recent data point (last row)
+                    filtered = [dashboardData[dashboardData.length - 1]];
+                }
+            } else if (period === 'weekly') {
+                // Get the week's data ending on reference date (last 7 days)
+                const weekAgo = new Date(referenceDate);
+                weekAgo.setDate(referenceDate.getDate() - 6); // Include reference date, so 7 days total
+                filtered = filtered.filter(row => {
+                    const date = parseDate(row.Date);
+                    return date >= weekAgo && date <= referenceDate;
+                });
+            } else if (period === 'monthly') {
+                // Get all monthly data from the full dataset (shows all months from 2025-2026)
+                // Return all data, as monthly report should show all months
+                filtered = [...dashboardData];
+            } else if (period === 'quarterly') {
+                // Get the calendar quarter's data based on reference date
+                const quarterStartMonth = Math.floor(referenceDate.getMonth() / 3) * 3;
+                const quarterStart = new Date(referenceDate.getFullYear(), quarterStartMonth, 1);
+                const quarterEnd = new Date(referenceDate.getFullYear(), quarterStartMonth + 3, 0);
+                filtered = filtered.filter(row => {
+                    const date = parseDate(row.Date);
+                    return date >= quarterStart && date <= quarterEnd;
+                });
+            } else if (period === 'yearly') {
+                // Get the calendar year's data based on reference date
+                const yearStart = new Date(referenceDate.getFullYear(), 0, 1);
+                const yearEnd = new Date(referenceDate.getFullYear(), 11, 31);
+                filtered = filtered.filter(row => {
+                    const date = parseDate(row.Date);
+                    return date >= yearStart && date <= yearEnd;
+                });
+            }
+            
+            return filtered;
+        }
+        
+        function analyzePerformance(data, period) {
+            const insights = {
+                summary: {},
+                bestPerformance: null,
+                worstPerformance: null,
+                resourceMisuse: [],
+                recommendations: []
+            };
+            
+            // Calculate summary statistics
+            const totalProduction = data.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+            const avgYield = data.reduce((sum, row) => sum + row['% Total Yeild on Input'], 0) / data.length;
+            const avgScrapPerTon = data.reduce((sum, row) => sum + row['Scrap (kg) per Ton'], 0) / data.length;
+            const avgKgPerHeat = data.reduce((sum, row) => sum + row['Kg per Heat'], 0) / data.length;
+            
+            insights.summary = {
+                totalProduction: totalProduction.toFixed(1),
+                avgYield: avgYield.toFixed(1),
+                avgScrapPerTon: avgScrapPerTon.toFixed(0),
+                avgKgPerHeat: avgKgPerHeat.toFixed(0),
+                totalDays: data.length
+            };
+            
+            // Find best and worst performing periods
+            const sortedByProduction = [...data].sort((a, b) => b['Total Production in Ton'] - a['Total Production in Ton']);
+            
+            // Only show best/worst if there are multiple data points
+            if (data.length > 1) {
+                insights.bestPerformance = sortedByProduction[0];
+                insights.worstPerformance = sortedByProduction[sortedByProduction.length - 1];
+            } else {
+                // For single data point (daily report), find best/worst from full dataset
+                const allDataSorted = [...dashboardData].sort((a, b) => b['Total Production in Ton'] - a['Total Production in Ton']);
+                insights.bestPerformance = allDataSorted[0];
+                insights.worstPerformance = allDataSorted[allDataSorted.length - 1];
+            }
+            
+            // Detect resource misuse
+            data.forEach(row => {
+                if (row['Scrap (kg) per Ton'] > 1100) {
+                    insights.resourceMisuse.push({
+                        date: row.Date,
+                        type: 'High Scrap Usage',
+                        value: row['Scrap (kg) per Ton'].toFixed(0),
+                        reason: 'Scrap usage exceeds 1100 kg/ton threshold',
+                        severity: 'warning'
+                    });
+                }
+                
+                if (row['% Total Yeild on Input'] < 90) {
+                    insights.resourceMisuse.push({
+                        date: row.Date,
+                        type: 'Low Yield',
+                        value: row['% Total Yeild on Input'].toFixed(1),
+                        reason: 'Yield below 90% indicates process inefficiency',
+                        severity: 'danger'
+                    });
+                }
+                
+                if (row['Kg per Heat'] < 9000) {
+                    insights.resourceMisuse.push({
+                        date: row.Date,
+                        type: 'Low Kg per Heat',
+                        value: row['Kg per Heat'].toFixed(0),
+                        reason: 'Kg per heat below 9000 indicates suboptimal furnace operation',
+                        severity: 'warning'
+                    });
+                }
+            });
+            
+            // Generate recommendations
+            if (avgYield < 92) {
+                insights.recommendations.push({
+                    title: 'Improve Yield Efficiency',
+                    description: `Average yield of ${avgYield.toFixed(1)}% is below target. Review cutting length, off-cuts, and furnace temperature control to improve yield.`
+                });
+            }
+            
+            if (avgScrapPerTon > 1050) {
+                insights.recommendations.push({
+                    title: 'Reduce Scrap Usage',
+                    description: `Average scrap usage of ${avgScrapPerTon.toFixed(0)} kg/ton is above optimal. Review material quality and process parameters to reduce scrap.`
+                });
+            }
+            
+            if (insights.resourceMisuse.length > 0) {
+                insights.recommendations.push({
+                    title: 'Address Resource Misuse',
+                    description: `${insights.resourceMisuse.length} instances of resource misuse detected. Review operational procedures and training to prevent recurrence.`
+                });
+            }
+            
+            // Add positive insights
+            if (avgYield >= 93) {
+                insights.recommendations.push({
+                    title: 'Excellent Yield Performance',
+                    description: `Average yield of ${avgYield.toFixed(1)}% is excellent. Maintain current operational standards.`,
+                    type: 'success'
+                });
+            }
+            
+            if (avgScrapPerTon <= 1050) {
+                insights.recommendations.push({
+                    title: 'Good Scrap Management',
+                    description: `Average scrap usage of ${avgScrapPerTon.toFixed(0)} kg/ton is within acceptable range.`,
+                    type: 'success'
+                });
+            }
+            
+            return insights;
+        }
+        
+        function displayReportSummary(data, period, insights) {
+            const periodLabels = {
+                daily: 'Daily',
+                weekly: 'Weekly',
+                monthly: 'Monthly',
+                quarterly: 'Quarterly',
+                yearly: 'Yearly'
+            };
+            
+            document.getElementById('analytical-report-summary').innerHTML = `
+                <h3>${periodLabels[period]} Performance Report</h3>
+                <div class="summary-grid">
+                    <div class="summary-item">
+                        <div class="label">Total Production</div>
+                        <div class="value">${insights.summary.totalProduction}<span class="unit">Tons</span></div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Avg Yield</div>
+                        <div class="value">${insights.summary.avgYield}<span class="unit">%</span></div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Avg Scrap/Ton</div>
+                        <div class="value">${insights.summary.avgScrapPerTon}<span class="unit">kg</span></div>
+                    </div>
+                    <div class="summary-item">
+                        <div class="label">Avg Kg/Heat</div>
+                        <div class="value">${insights.summary.avgKgPerHeat}<span class="unit">Kg</span></div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function displayReportDetails(insights) {
+            let detailsHtml = '';
+            
+            // Best Performance
+            if (insights.bestPerformance) {
+                detailsHtml += `
+                    <h4>Best Performance</h4>
+                    <div class="insight-item success">
+                        <div class="title">${insights.bestPerformance.Date} - ${insights.bestPerformance['Total Production in Ton'].toFixed(1)} Tons</div>
+                        <div class="description">
+                            Yield: ${insights.bestPerformance['% Total Yeild on Input'].toFixed(1)}%, 
+                            Scrap: ${insights.bestPerformance['Scrap (kg) per Ton'].toFixed(0)} kg/ton,
+                            Kg/Heat: ${insights.bestPerformance['Kg per Heat'].toFixed(0)} kg
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // Worst Performance
+            if (insights.worstPerformance) {
+                detailsHtml += `
+                    <h4>Worst Performance</h4>
+                    <div class="insight-item danger">
+                        <div class="title">${insights.worstPerformance.Date} - ${insights.worstPerformance['Total Production in Ton'].toFixed(1)} Tons</div>
+                        <div class="description">
+                            Yield: ${insights.worstPerformance['% Total Yeild on Input'].toFixed(1)}%, 
+                            Scrap: ${insights.worstPerformance['Scrap (kg) per Ton'].toFixed(0)} kg/ton,
+                            Kg/Heat: ${insights.worstPerformance['Kg per Heat'].toFixed(0)} kg
+                            ${insights.worstPerformance['% Total Yeild on Input'] < 92 ? ' - Below target yield' : ''}
+                        </div>
+                    </div>
+                `;
+            }
+            
+            // Resource Misuse
+            if (insights.resourceMisuse.length > 0) {
+                detailsHtml += `<h4>Resource Misuse Detected (${insights.resourceMisuse.length} instances)</h4>`;
+                insights.resourceMisuse.slice(0, 5).forEach(misuse => {
+                    detailsHtml += `
+                        <div class="insight-item ${misuse.severity}">
+                            <div class="title">${misuse.date} - ${misuse.type}</div>
+                            <div class="description">${misuse.reason}: ${misuse.value}</div>
+                        </div>
+                    `;
+                });
+                if (insights.resourceMisuse.length > 5) {
+                    detailsHtml += `<p style="color: #94a3b8; font-size: 0.875rem;">... and ${insights.resourceMisuse.length - 5} more instances</p>`;
+                }
+            }
+            
+            // Recommendations
+            if (insights.recommendations.length > 0) {
+                detailsHtml += `<h4>Recommendations</h4>`;
+                insights.recommendations.forEach(rec => {
+                    const severityClass = rec.type === 'success' ? 'success' : '';
+                    detailsHtml += `
+                        <div class="insight-item ${severityClass}">
+                            <div class="title">${rec.title}</div>
+                            <div class="description">${rec.description}</div>
+                        </div>
+                    `;
+                });
+            }
+            
+            document.getElementById('analytical-report-details').innerHTML = detailsHtml;
+        }
+        
+        function exportReportAsPDF() {
+            window.print();
+        }
+
+        // Function to load data and initialize dashboard
+        async function loadDashboardData() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('overview').classList.remove('active');
+
+            try {
+                dashboardData = await fetchCSVFromSharePoint();
+                filteredData = [...dashboardData];
+                console.log('Dashboard data loaded:', dashboardData.length, 'rows');
+                initializeDashboard();
+            } catch (error) {
+                console.error('Error loading dashboard data:', error);
+                document.getElementById('loading').innerHTML = 'Error loading data. Please check the SharePoint URL configuration.';
+            }
+        }
+
+        // Function to calculate and display performance evaluation
+        function renderPerformanceEvaluation() {
+            const performanceGrid = document.getElementById('performance-grid');
+            if (!performanceGrid) return;
+
+            const dates = dashboardData.map(d => parseDate(d.Date));
+            const maxDate = new Date(Math.max(...dates));
+            const minDate = new Date(Math.min(...dates));
+            const totalDays = Math.ceil((maxDate - minDate) / (1000 * 60 * 60 * 24));
+
+            // Current period (last 30 days)
+            const currentPeriodStart = new Date(maxDate);
+            currentPeriodStart.setDate(currentPeriodStart.getDate() - 30);
+            const currentData = dashboardData.filter(d => {
+                const date = parseDate(d.Date);
+                return date >= currentPeriodStart && date <= maxDate;
+            });
+
+            // Previous period (30 days before current period)
+            const previousPeriodStart = new Date(currentPeriodStart);
+            previousPeriodStart.setDate(previousPeriodStart.getDate() - 30);
+            const previousData = dashboardData.filter(d => {
+                const date = parseDate(d.Date);
+                return date >= previousPeriodStart && date < currentPeriodStart;
+            });
+
+            // Calculate metrics
+            const currentProduction = currentData.reduce((sum, d) => sum + d['Total Production in Ton'], 0);
+            const previousProduction = previousData.reduce((sum, d) => sum + d['Total Production in Ton'], 0);
+
+            const currentHeats = currentData.reduce((sum, d) => sum + d['No. Heats'], 0);
+            const previousHeats = previousData.reduce((sum, d) => sum + d['No. Heats'], 0);
+
+            const currentYield = currentData.length > 0 ? currentData.reduce((sum, d) => sum + d['% Total Yeild on Input'], 0) / currentData.length : 0;
+            const previousYield = previousData.length > 0 ? previousData.reduce((sum, d) => sum + d['% Total Yeild on Input'], 0) / previousData.length : 0;
+
+            const currentScrapPerTon = currentData.length > 0 ? currentData.reduce((sum, d) => sum + d['Scrap (kg) per Ton'], 0) / currentData.length : 0;
+            const previousScrapPerTon = previousData.length > 0 ? previousData.reduce((sum, d) => sum + d['Scrap (kg) per Ton'], 0) / previousData.length : 0;
+
+            const currentAvgKgPerHeat = currentData.length > 0 ? currentData.reduce((sum, d) => sum + d['Kg per Heat'], 0) / currentData.length : 0;
+            const previousAvgKgPerHeat = previousData.length > 0 ? previousData.reduce((sum, d) => sum + d['Kg per Heat'], 0) / previousData.length : 0;
+
+            // Calculate percentage changes
+            const productionChange = previousProduction > 0 ? ((currentProduction - previousProduction) / previousProduction * 100).toFixed(1) : 0;
+            const heatsChange = previousHeats > 0 ? ((currentHeats - previousHeats) / previousHeats * 100).toFixed(1) : 0;
+            const yieldChange = previousYield > 0 ? ((currentYield - previousYield) / previousYield * 100).toFixed(1) : 0;
+            const scrapChange = previousScrapPerTon > 0 ? ((currentScrapPerTon - previousScrapPerTon) / previousScrapPerTon * 100).toFixed(1) : 0;
+            const kgPerHeatChange = previousAvgKgPerHeat > 0 ? ((currentAvgKgPerHeat - previousAvgKgPerHeat) / previousAvgKgPerHeat * 100).toFixed(1) : 0;
+
+            // Helper function to determine trend
+            function getTrend(change, isLowerBetter = false) {
+                const numChange = parseFloat(change);
+                if (numChange > 0) {
+                    return isLowerBetter ? { class: 'decline', arrow: '↑', text: `${change}%` } : { class: 'improvement', arrow: '↑', text: `${change}%` };
+                } else if (numChange < 0) {
+                    return isLowerBetter ? { class: 'improvement', arrow: '↓', text: `${Math.abs(change)}%` } : { class: 'decline', arrow: '↓', text: `${Math.abs(change)}%` };
+                }
+                return { class: 'neutral', arrow: '→', text: '0%' };
+            }
+
+            // Build performance cards
+            const metrics = [
+                {
+                    name: 'Total Production',
+                    current: currentProduction.toFixed(1),
+                    previous: previousProduction.toFixed(1),
+                    unit: 'Tons',
+                    trend: getTrend(productionChange),
+                    isLowerBetter: false
+                },
+                {
+                    name: 'Total Heats',
+                    current: currentHeats,
+                    previous: previousHeats,
+                    unit: 'Heats',
+                    trend: getTrend(heatsChange),
+                    isLowerBetter: false
+                },
+                {
+                    name: 'Average Yield',
+                    current: currentYield.toFixed(1),
+                    previous: previousYield.toFixed(1),
+                    unit: '%',
+                    trend: getTrend(yieldChange),
+                    isLowerBetter: false
+                },
+                {
+                    name: 'Scrap per Ton',
+                    current: currentScrapPerTon.toFixed(1),
+                    previous: previousScrapPerTon.toFixed(1),
+                    unit: 'kg',
+                    trend: getTrend(scrapChange, true),
+                    isLowerBetter: true
+                },
+                {
+                    name: 'Avg Kg per Heat',
+                    current: currentAvgKgPerHeat.toFixed(0),
+                    previous: previousAvgKgPerHeat.toFixed(0),
+                    unit: 'kg',
+                    trend: getTrend(kgPerHeatChange),
+                    isLowerBetter: false
+                }
+            ];
+
+            performanceGrid.innerHTML = metrics.map(metric => `
+                <div class="performance-card">
+                    <div class="metric">${metric.name}</div>
+                    <div class="value">${metric.current} ${metric.unit}</div>
+                    <div class="trend ${metric.trend.class}">
+                        <span class="arrow">${metric.trend.arrow}</span>
+                        <span>${metric.trend.text}</span>
+                    </div>
+                    <div class="comparison">vs ${metric.previous} ${metric.unit} (prev 30 days)</div>
+                </div>
+            `).join('');
+        }
+
+        function applyFilters() {
+            const timePeriod = document.getElementById('time-period-filter').value;
+            const dateFrom = document.getElementById('date-from').value;
+            const dateTo = document.getElementById('date-to').value;
+
+            console.log('Applying filters:', { timePeriod, dateFrom, dateTo });
+
+            let filtered = [...dashboardData];
+
+            const dates = dashboardData.map(d => parseDate(d.Date));
+            const maxDate = new Date(Math.max(...dates));
+            console.log('Max date in data:', maxDate.toISOString().split('T')[0]);
+
+            if (timePeriod !== 'all') {
+                const startDate = new Date(maxDate);
+
+                if (timePeriod === 'weekly') {
+                    startDate.setDate(maxDate.getDate() - 7);
+                } else if (timePeriod === 'monthly') {
+                    startDate.setDate(maxDate.getDate() - 30);
+                } else if (timePeriod === 'quarterly') {
+                    startDate.setDate(maxDate.getDate() - 90);
+                } else if (timePeriod === 'yearly') {
+                    startDate.setDate(maxDate.getDate() - 365);
+                }
+
+                console.log('Time period filter range:', startDate.toISOString().split('T')[0], 'to', maxDate.toISOString().split('T')[0]);
+                filtered = filtered.filter(row => parseDate(row.Date) >= startDate && parseDate(row.Date) <= maxDate);
+            }
+
+            if (dateFrom) {
+                const fromDate = new Date(dateFrom);
+                console.log('Date from filter:', fromDate.toISOString().split('T')[0]);
+                filtered = filtered.filter(row => parseDate(row.Date) >= fromDate);
+            }
+
+            if (dateTo) {
+                const toDate = new Date(dateTo);
+                console.log('Date to filter:', toDate.toISOString().split('T')[0]);
+                filtered = filtered.filter(row => parseDate(row.Date) <= toDate);
+            }
+
+            console.log('Filtered data count:', filtered.length);
+            filteredData = filtered;
+            refreshDashboard();
+        }
+
+        function resetFilters() {
+            document.getElementById('time-period-filter').value = 'all';
+            document.getElementById('date-from').value = '';
+            document.getElementById('date-to').value = '';
+            filteredData = [...dashboardData];
+            refreshDashboard();
+        }
+
+        function refreshDashboard() {
+            renderOverview();
+            renderProductionTrends();
+            renderScrapAnalysis();
+            renderYieldAnalysis();
+            renderMaterialUsage();
+            renderHeatsAnalysis();
+        }
+
+        function showView(viewId) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+            document.getElementById(viewId).classList.add('active');
+            event.target.classList.add('active');
+        }
+
+        function initializeDashboard() {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('overview').classList.add('active');
+
+            // Initialize chart-specific date filters
+            initializeChartFilters();
+
+            const dates = dashboardData.map(d => parseDate(d.Date));
+            const minDate = new Date(Math.min(...dates));
+            const maxDate = new Date(Math.max(...dates));
+
+            document.getElementById('date-from').value = minDate.toISOString().split('T')[0];
+            document.getElementById('date-to').value = maxDate.toISOString().split('T')[0];
+
+            renderOverview();
+            renderProductionTrends();
+            renderScrapAnalysis();
+            renderYieldAnalysis();
+            renderMaterialUsage();
+            renderHeatsAnalysis();
+        }
+
+        // Initialize dashboard on page load
+        loadDashboardData();
+
+        // Set up auto-refresh
+        if (AUTO_REFRESH_INTERVAL > 0) {
+            setInterval(() => {
+                console.log('Auto-refreshing dashboard data...');
+                loadDashboardData();
+            }, AUTO_REFRESH_INTERVAL * 60 * 1000); // Convert minutes to milliseconds
+        }
+
+        // Verify Total Heats calculation
+        const totalHeatsCheck = dashboardData.reduce((sum, row) => sum + row['No. Heats'], 0);
+        console.log('Total Heats from embedded data:', totalHeatsCheck);
+        console.log('Number of data rows:', dashboardData.length);
+
+        // Also log each individual value for verification
+        const heatsValues = dashboardData.map(row => row['No. Heats']);
+        console.log('All heats values:', heatsValues.join(','));
+
+        // Display verification in a visible element for CEO verification
+        const verificationDiv = document.createElement('div');
+        verificationDiv.style.cssText = 'position: fixed; bottom: 10px; right: 10px; background: white; padding: 10px; border: 2px solid #3b82f6; border-radius: 8px; font-size: 12px; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.1);';
+        verificationDiv.innerHTML = `<strong>Data Verification (CEO):</strong><br>Total Heats: ${totalHeatsCheck}<br>Data Rows: ${dashboardData.length}`;
+        document.body.appendChild(verificationDiv);
+
+        function renderOverview() {
+            const totalProduction = filteredData.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+            const avgYield = filteredData.reduce((sum, row) => sum + row['% Total Yeild on Input'], 0) / filteredData.length;
+            const totalHeats = filteredData.reduce((sum, row) => sum + row['No. Heats'], 0);
+            const avgKgPerHeat = filteredData.reduce((sum, row) => sum + row['Kg per Heat'], 0) / filteredData.length;
+
+            // Render performance evaluation
+            renderPerformanceEvaluation();
+
+            // Calculate time-based production totals
+            const dates = filteredData.map(d => parseDate(d.Date));
+            const maxDate = new Date(Math.max(...dates));
+            const minDate = new Date(Math.min(...dates));
+
+            // Weekly production (last 7 days from max date)
+            const weekAgo = new Date(maxDate);
+            weekAgo.setDate(maxDate.getDate() - 7);
+            const weeklyData = filteredData.filter(row => parseDate(row.Date) >= weekAgo);
+            const weeklyProduction = weeklyData.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+
+            // Monthly production (last 30 days from max date)
+            const monthAgo = new Date(maxDate);
+            monthAgo.setDate(maxDate.getDate() - 30);
+            const monthlyData = filteredData.filter(row => parseDate(row.Date) >= monthAgo);
+            const monthlyProduction = monthlyData.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+
+            // Yearly production (last 365 days from max date)
+            const yearAgo = new Date(maxDate);
+            yearAgo.setDate(maxDate.getDate() - 365);
+            const yearlyData = filteredData.filter(row => parseDate(row.Date) >= yearAgo);
+            const yearlyProduction = yearlyData.reduce((sum, row) => sum + row['Total Production in Ton'], 0);
+
+            document.getElementById('overview-kpi').innerHTML = `
+                <div class="kpi-card">
+                    <div class="label">Total Production</div>
+                    <div class="value">${totalProduction.toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Total Heats</div>
+                    <div class="value">${totalHeats}<span class="unit">Heats</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Weekly Production</div>
+                    <div class="value">${weeklyProduction.toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Monthly Production</div>
+                    <div class="value">${monthlyProduction.toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Yearly Production</div>
+                    <div class="value">${yearlyProduction.toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Avg Yield</div>
+                    <div class="value">${avgYield.toFixed(1)}<span class="unit">%</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Avg Kg/Heat</div>
+                    <div class="value">${avgKgPerHeat.toFixed(0)}<span class="unit">Kg</span></div>
+                </div>
+            `;
+
+            const recentData = filteredData.slice(-10).reverse();
+            document.getElementById('overview-table').innerHTML = `
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Heats</th>
+                        <th>Billets</th>
+                        <th>Production (Ton)</th>
+                        <th>Yield %</th>
+                        <th>Kg/Heat</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${recentData.map(row => `
+                        <tr>
+                            <td>${row.Date}</td>
+                            <td>${row['No. Heats']}</td>
+                            <td>${row['No. Billets']}</td>
+                            <td>${row['Total Production in Ton'].toFixed(1)}</td>
+                            <td>${row['% Total Yeild on Input'].toFixed(1)}%</td>
+                            <td>${row['Kg per Heat'].toFixed(0)}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            `;
+
+            createChart('production-chart', 'line', filteredData.map(d => d.Date), filteredData.map(d => d['Total Production in Ton']), 'Production (Tons)', '#3b82f6');
+            createMixedChart('heats-yield-chart', filteredData.map(d => d.Date), filteredData.map(d => d['No. Heats']), filteredData.map(d => d['% Total Yeild on Input']), 'Heats', 'Yield %');
+        }
+
+        function renderProductionTrends(data = filteredData) {
+            createChart('production-trend-chart', 'line', data.map(d => d.Date), data.map(d => d['Total Production in Ton']), 'Production (Tons)', '#3b82f6');
+            const monthlyProduction = aggregateByMonth(data, 'Total Production in Ton');
+            createChart('monthly-production-chart', 'bar', monthlyProduction.labels, monthlyProduction.values, 'Production (Tons)', '#3b82f6');
+            createMixedChart('billets-heats-chart', data.map(d => d.Date), data.map(d => d['No. Billets']), data.map(d => d['No. Heats']), 'Billets', 'Heats');
+        }
+
+        function renderScrapAnalysis(data = filteredData) {
+            const totalScrapUsed = data.reduce((sum, row) => sum + row['Scrap Used (Kg)'], 0);
+            const avgScrapPerTon = data.reduce((sum, row) => sum + row['Scrap (kg) per Ton'], 0) / data.length;
+
+            document.getElementById('scrap-kpi').innerHTML = `
+                <div class="kpi-card">
+                    <div class="label">Total Scrap Used</div>
+                    <div class="value">${(totalScrapUsed / 1000).toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Avg Scrap per Ton</div>
+                    <div class="value">${avgScrapPerTon.toFixed(0)}<span class="unit">kg/Ton</span></div>
+                </div>
+            `;
+
+            createChart('scrap-chart', 'bar', data.map(d => d.Date), data.map(d => d['Scrap Used (Kg)']), 'Scrap Used (Kg)', '#10b981');
+            createChart('scrap-per-ton-chart', 'line', data.map(d => d.Date), data.map(d => d['Scrap (kg) per Ton']), 'Scrap per Ton', '#3b82f6');
+        }
+
+        function renderYieldAnalysis(data = filteredData) {
+            const avgTotalYield = data.reduce((sum, row) => sum + row['% Total Yeild on Input'], 0) / data.length;
+            const avgYieldLoss = data.reduce((sum, row) => sum + row['Yield Loss %'], 0) / data.length;
+            const avgSlag = data.reduce((sum, row) => sum + row['Slag %'], 0) / data.length;
+
+            document.getElementById('yield-kpi').innerHTML = `
+                <div class="kpi-card">
+                    <div class="label">Avg Total Yield</div>
+                    <div class="value">${avgTotalYield.toFixed(1)}<span class="unit">%</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Avg Yield Loss</div>
+                    <div class="value">${avgYieldLoss.toFixed(1)}<span class="unit">%</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Avg Slag %</div>
+                    <div class="value">${avgSlag.toFixed(1)}<span class="unit">%</span></div>
+                </div>
+            `;
+
+            createChart('yield-trend-chart', 'line', data.map(d => d.Date), data.map(d => d['% Total Yeild on Input']), 'Yield %', '#22c55e');
+            createChart('billet-yield-chart', 'bar', data.map(d => d.Date), data.map(d => d['Total Production (KG)'] / d['No. Billets']), 'Yield per Billet (kg)', '#f59e0b');
+            createMixedChart('slag-yield-chart', data.map(d => d.Date), data.map(d => d['Slag %']), data.map(d => d['Yield Loss %']), 'Slag %', 'Yield Loss %');
+        }
+
+        function renderMaterialUsage(data = filteredData) {
+            const totalSiMn = data.reduce((sum, row) => sum + row['SiMn Used (Kg)'], 0);
+            const totalFeSi = data.reduce((sum, row) => sum + row['FeSi Used (Kg)'], 0);
+            const totalAl = data.reduce((sum, row) => sum + row['Al Used (Kg)'], 0);
+
+            document.getElementById('material-kpi').innerHTML = `
+                <div class="kpi-card">
+                    <div class="label">Total SiMn</div>
+                    <div class="value">${(totalSiMn / 1000).toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Total FeSi</div>
+                    <div class="value">${(totalFeSi / 1000).toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Total Al</div>
+                    <div class="value">${(totalAl / 1000).toFixed(1)}<span class="unit">Tons</span></div>
+                </div>
+            `;
+
+            createPieChart('material-pie-chart', ['SiMn', 'FeSi', 'Al'], [totalSiMn, totalFeSi, totalAl], ['#3b82f6', '#10b981', '#f59e0b']);
+            createMultiLineChart('additives-chart', data.map(d => d.Date), [
+                { label: 'SiMn', data: data.map(d => d['SiMn Used (Kg)']), color: '#3b82f6' },
+                { label: 'FeSi', data: data.map(d => d['FeSi Used (Kg)']), color: '#10b981' },
+                { label: 'Al', data: data.map(d => d['Al Used (Kg)']), color: '#f59e0b' }
+            ]);
+        }
+
+        function renderHeatsAnalysis(data = filteredData) {
+            const totalHeats = data.reduce((sum, row) => sum + row['No. Heats'], 0);
+            const avgKgPerHeat = data.reduce((sum, row) => sum + row['Kg per Heat'], 0) / data.length;
+            const maxHeats = Math.max(...data.map(d => d['No. Heats']));
+            const minHeats = Math.min(...data.map(d => d['No. Heats']));
+
+            document.getElementById('heats-kpi').innerHTML = `
+                <div class="kpi-card">
+                    <div class="label">Total Heats</div>
+                    <div class="value">${totalHeats}<span class="unit">Heats</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Avg Kg per Heat</div>
+                    <div class="value">${avgKgPerHeat.toFixed(0)}<span class="unit">Kg</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Max Heats/Day</div>
+                    <div class="value">${maxHeats}<span class="unit">Heats</span></div>
+                </div>
+                <div class="kpi-card">
+                    <div class="label">Min Heats/Day</div>
+                    <div class="value">${minHeats}<span class="unit">Heats</span></div>
+                </div>
+            `;
+
+            createChart('heats-chart', 'bar', data.map(d => d.Date), data.map(d => d['No. Heats']), 'Number of Heats', '#3b82f6');
+            createChart('kg-per-heat-chart', 'line', data.map(d => d.Date), data.map(d => d['Kg per Heat']), 'Avg Kg per Heat', '#f59e0b');
+            createMixedChart('heats-kg-chart', data.map(d => d.Date), data.map(d => d['No. Heats']), data.map(d => d['Kg per Heat']), 'Number of Heats', 'Avg Kg per Heat');
+            createMixedChart('production-heats-chart', data.map(d => d.Date), data.map(d => d['Total Production in Ton']), data.map(d => d['No. Heats']), 'Production (Ton)', 'Heats');
+
+            const recentHeatData = data.slice(-10).reverse();
+            document.getElementById('heats-table').innerHTML = `
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>No. Heats</th>
+                        <th>Kg per Heat</th>
+                        <th>Production (Ton)</th>
+                        <th>Efficiency Rating</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${recentHeatData.map(row => {
+                        const efficiency = row['Kg per Heat'] > 10000 ? 'High' : row['Kg per Heat'] > 9000 ? 'Medium' : 'Low';
+                        const efficiencyColor = efficiency === 'High' ? '#10b981' : efficiency === 'Medium' ? '#f59e0b' : '#ef4444';
+                        return `
+                            <tr>
+                                <td>${row.Date}</td>
+                                <td>${row['No. Heats']}</td>
+                                <td>${row['Kg per Heat'].toFixed(0)}</td>
+                                <td>${row['Total Production in Ton'].toFixed(1)}</td>
+                                <td style="color: ${efficiencyColor}; font-weight: 500;">${efficiency}</td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            `;
+        }
+
+        function createChart(canvasId, type, labels, data, label, color) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[canvasId]) charts[canvasId].destroy();
+            
+            charts[canvasId] = new Chart(ctx, {
+                type: type,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: label,
+                        data: data,
+                        borderColor: color,
+                        backgroundColor: type === 'bar' ? color : color + '33',
+                        fill: type === 'line',
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#94a3b8' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#94a3b8', maxRotation: 45 },
+                            grid: { color: '#334155' }
+                        },
+                        y: {
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function createMixedChart(canvasId, labels, data1, data2, label1, label2) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[canvasId]) charts[canvasId].destroy();
+            
+            charts[canvasId] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        type: 'bar',
+                        label: label1,
+                        data: data1,
+                        backgroundColor: '#3b82f6',
+                        yAxisID: 'y'
+                    }, {
+                        type: 'line',
+                        label: label2,
+                        data: data2,
+                        borderColor: '#f59e0b',
+                        backgroundColor: '#f59e0b33',
+                        fill: true,
+                        tension: 0.4,
+                        yAxisID: 'y1'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#94a3b8' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#94a3b8', maxRotation: 45 },
+                            grid: { color: '#334155' }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            ticks: { color: '#94a3b8' },
+                            grid: { drawOnChartArea: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        function createPieChart(canvasId, labels, data, colors) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[canvasId]) charts[canvasId].destroy();
+            
+            charts[canvasId] = new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: colors
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function createMultiLineChart(canvasId, labels, datasets) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (charts[canvasId]) charts[canvasId].destroy();
+
+            charts[canvasId] = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: datasets.map(ds => ({
+                        label: ds.label,
+                        data: ds.data,
+                        borderColor: ds.color,
+                        backgroundColor: ds.color + '33',
+                        fill: false,
+                        tension: 0.4
+                    }))
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        legend: {
+                            labels: { color: '#94a3b8' }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#94a3b8', maxRotation: 45 },
+                            grid: { color: '#334155' }
+                        },
+                        y: {
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function loadData() {
+            if (SHAREPOINT_CSV_URL && SHAREPOINT_CSV_URL !== 'YOUR_SHAREPOINT_FILE_URL_HERE') {
+                loadDashboardData();
+            } else {
+                dashboardData = embeddedData;
+                filteredData = [...dashboardData];
+                console.log('Using embedded data:', dashboardData.length, 'rows');
+                initializeDashboard();
+            }
+        }
+
+        // Load data on page load
+        loadData();
+    </script>
+</body>
+</html>
